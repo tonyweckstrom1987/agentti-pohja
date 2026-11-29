@@ -368,19 +368,25 @@ class LippuTesti(unittest.TestCase):
             self.assertNotIn("reasoning", r)
 
     def test_sensuroimattomat_zdr_pakotettu_eika_tuotantoon(self):
-        """A1131/A1132: Venice, Cydonia ja Hermes 4 vain synteettiseen vertailuun, ZDR ja deny aina."""
-        for m in ("cognitivecomputations/dolphin-mistral-24b-venice-edition", "thedrummer/cydonia-24b-v4.1",
-                  "nousresearch/hermes-4-405b"):
+        """A1131/A1139: ZDR ja deny aina. Venice ja Hermes 4 ovat tuotannon listalla (A1139), Cydonia ei (ei toimivaa
+        ZDR-endpointtia 29.11.2026)."""
+        tuotanto = ("cognitivecomputations/dolphin-mistral-24b-venice-edition", "nousresearch/hermes-4-405b")
+        for m in tuotanto + ("thedrummer/cydonia-24b-v4.1",):
             self.assertIn(m, mv.EHDOKKAAT)
-            self.assertIs(mv.tarkista_malli(m), False)
-            self.assertFalse(openrouter_zdr.avoin_malli(m))
-            r = openrouter_zdr.rakenna_runko(m, [], yksityinen_chat=False)
+            avoin = m in tuotanto
+            self.assertIs(mv.tarkista_malli(m), avoin)
+            self.assertIs(openrouter_zdr.avoin_malli(m), avoin)
+            self.assertIs(m in openrouter_zdr.SENSUROIMATTOMAT, avoin)
+            r = openrouter_zdr.rakenna_runko(m, [], yksityinen_chat=avoin)
             self.assertEqual(r["provider"], {"zdr": True, "data_collection": "deny"})
             self.assertTrue(yksityinen_or._zdr_kunnossa(r))
-            with self.assertRaises(Exception):
-                mv.itse_mallit([m])
-            with self.assertRaises(Exception):
-                yksityinen_or.tarkista_mallit(m)
+            if avoin:
+                self.assertEqual(yksityinen_or.tarkista_mallit(m), (m,))
+            else:
+                with self.assertRaises(Exception):
+                    mv.itse_mallit([m])
+                with self.assertRaises(Exception):
+                    yksityinen_or.tarkista_mallit(m)
 
     def test_cli_paattely_valitetaan_ja_rajataan(self):
         kutsut = []

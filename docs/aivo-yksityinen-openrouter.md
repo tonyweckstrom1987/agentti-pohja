@@ -99,6 +99,7 @@ OpenRouterin tiedot (https://openrouter.ai/docs/use-cases/reasoning-tokens ja `G
 | `qwen/qwen3.5-397b-a17b` | kyllä | ei | ei kerrota | `enabled: false` |
 | `deepseek/deepseek-chat-v3.1`, `mistralai/mistral-small-2603` | kyllä, mutta päättely ei ole oletuksena päällä | ei | – | ei uusintaa, ei parametria |
 | `meta-llama/llama-4-maverick` | ei | – | – | ei uusintaa, ei parametria |
+| `cognitivecomputations/dolphin-mistral-24b-venice-edition`, `nousresearch/hermes-4-405b` (sensuroimattomat, 29.11.2026) | ei lähetetä (ei PAATTELY_TUKI-taulukossa) | – | – | ei uusintaa, ei parametria |
 
 Dokumentaation mukaan malli, joka tukee vain effort-tasoja, käyttää `reasoning.max_tokens`-arvoa tason valintaan. Tasojen osuudet `max_tokens`-rajasta ovat noin 95 % (max, xhigh), 80 % (high), 50 % (medium), 20 % (low) ja 10 % (minimal). Tarkkaa muunnossääntöä sivu ei kerro (luettu 27.11.2026). Aivo arvioi tason lähimpänä osuutena, ja tasapelissä se valitsee pienemmän tason. Näillä malleilla raja on siis vain taso, ei tarkka tokenmäärä: 2 000 / 8 000 = 25 % vastaa lähinnä tasoa low. Qwen-malleilla `reasoning.max_tokens` välitetään `thinking_budget`-arvona ”joillakin malleilla”. Se, että jokainen taulukon Qwen-malli noudattaa rajaa, on arvaus. Uusinta kattaa tapauksen, jossa raja ei pidä.
 
@@ -275,3 +276,9 @@ Tee yksi komento kerrallaan ja tarkista Odotettu-rivi ennen seuraavaa. Avainta e
 
 - Yhteinen katto ajurin ja Aivon välillä puuttuu, ja katto on konttikohtainen (ks. kohta Katto ja kirjanpito). Jos Tony haluaa yhteisen kirjanpidon, se vaatii koodi- tai jakomuutoksen, ja siihen tarvitaan hänen lupansa erikseen.
 - Mallin suomen kielen laatua ei ole mitattu.
+
+## Sensuroimattomat mallit (A1129–A1139)
+
+Venice Uncensored (`cognitivecomputations/dolphin-mistral-24b-venice-edition`, ZDR-tarjoaja Venice) ja Hermes 4 405B (`nousresearch/hermes-4-405b`, ZDR-tarjoaja Nebius) ovat sallittujen listalla (AVOIMET_MALLIT) 29.11.2026 alkaen. Ne otetaan chatissa käyttöön lisäämällä ne kontin 122 asetukseen `AIVO_OPENROUTER_MALLIT`; oletusmalli (listan ensimmäinen) pysyy ennallaan. Synteettisessä vertailussa 29.11. (28 tehtävää, toisto 1) Hermes sai 6,15 ja Venice 6,03 pistettä kymmenestä. `thedrummer/cydonia-24b-v4.1` hylättiin, koska sen ainoa ZDR-tarjoaja (Parasail) palautti HTTP-virheen jokaiseen pyyntöön.
+
+A1132: sensuroimatonta mallia ei yhdistetä muihin malleihin. `openrouter_zdr.SENSUROIMATTOMAT` ja `sekoittaa_sensuroimattoman()` estävät koodissa kaksi tapausta. Yhdistelmä, jonka malleissa (roolit ja valittu malli) on sekä sensuroimaton että muu malli, päättyy virheeseen "sensuroimatonta mallia ei yhdistetä muihin malleihin: valitse yhdistelmäksi yksi". Itsetarkistus ohitetaan, jos tarkastajarooli on muu kuin sensuroimaton malli.

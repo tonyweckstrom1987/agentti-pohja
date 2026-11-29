@@ -42,6 +42,7 @@ VIESTI_LISA = 16                     # yhden viestin rooli ja rakenne merkkeina 
 
 # malli: (konteksti tokeneina, hinta sisaan USD/Mtok, hinta ulos USD/Mtok)
 KONTEKSTIT: dict[str, tuple[int, float, float]] = {
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition": (128_000, 0.2, 0.9),   # ZDR: Venice (29.11.2026)
     "deepseek/deepseek-chat": (163_840, 0.32, 0.89),
     "deepseek/deepseek-chat-v3-0324": (131_072, 1.0, 2.625),
     "deepseek/deepseek-chat-v3.1": (163_840, 0.5, 1.5),
@@ -63,6 +64,7 @@ KONTEKSTIT: dict[str, tuple[int, float, float]] = {
     "mistralai/mistral-small-3.1-24b-instruct": (128_000, 0.351, 0.555),
     "mistralai/mistral-small-3.2-24b-instruct": (128_000, 0.1125, 0.3),
     "mistralai/mixtral-8x22b-instruct": (65_536, 2.2, 6.6),
+    "nousresearch/hermes-4-405b": (131_072, 1.0, 3.0),                                  # ZDR: Nebius (29.11.2026)
     "qwen/qwen2.5-vl-72b-instruct": (128_000, 0.8, 1.0),
     "qwen/qwen3-14b": (40_960, 0.18, 0.36),
     "qwen/qwen3-235b-a22b-2507": (262_144, 0.15, 0.825),

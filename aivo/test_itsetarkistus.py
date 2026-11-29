@@ -488,6 +488,16 @@ class Palvelin(unittest.TestCase):
         self.assertEqual(v["kutsuja"], 2)                      # yhdistelman omat kutsut ennallaan
         self.assertIn("tarkistus", v)
 
+    def test_sensuroimaton_vastaaja_ei_saa_muuta_tarkastajaa(self):
+        """A1132: sensuroimattoman mallin vastausta ei anneta muun mallin tarkastettavaksi tai korjattavaksi."""
+        venice = "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+        with mock.patch(__name__ + ".M1", venice):
+            self.kaynnista(itsetarkistus="paalla")
+        _, s, v = self.viesti()
+        self.assertEqual((s, v["vastaus"], len(self.verkko.rungot)), (200, FAKTA, 1))
+        self.assertEqual(self.verkko.rungot[0]["model"], venice)
+        self.assertNotIn("tarkistus", v)
+
     def test_sivu_nayttaa_tarkistuksen(self):
         self.kaynnista(itsetarkistus="paalla")
         c = http.client.HTTPConnection("127.0.0.1", self.portti, timeout=10)

@@ -32,6 +32,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Sequence
 
+from . import openrouter_zdr
 from .yksityinen import YksityinenVirhe
 
 YHDISTELMAT = ("yksi", "tarkastus", "rinnakkais", "reititys", "tiimi")
@@ -174,6 +175,8 @@ def roolien_mallit(yhdistelma: str, roolit: Mapping[str, str], oletusmalli: str)
     m = {r: roolit.get(r) or oletusmalli for r in ROOLIT[yhdistelma]}
     if len(set(m.values())) > MAX_MALLEJA:
         raise YksityinenVirhe("yhdistelm\u00e4ss\u00e4 saa olla enint\u00e4\u00e4n 3 eri mallia")
+    if openrouter_zdr.sekoittaa_sensuroimattoman(list(m.values()) + [oletusmalli]):     # A1132
+        raise YksityinenVirhe("sensuroimatonta mallia ei yhdistet\u00e4 muihin malleihin: valitse yhdistelm\u00e4ksi yksi")
     return m
 
 

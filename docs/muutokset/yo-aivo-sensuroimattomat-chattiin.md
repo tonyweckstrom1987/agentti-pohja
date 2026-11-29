@@ -1,0 +1,1 @@
+- aivo: sensuroimattomat Venice Uncensored ja Hermes 4 405B sallittujen mallien listalle (A1139); yhdistelmät ja itsetarkistus eivät yhdistä niitä muihin malleihin (A1132); Cydonia jää pois (ei toimivaa ZDR-endpointtia).

@@ -80,6 +80,22 @@ class Jarjestys(unittest.TestCase):
         self.assertEqual(k.mallit(), [M2])
         self.assertEqual((t.teksti, t.malli, t.kutsuja, t.mallit, t.merkinta), ("vastaaja " + M2, M2, 1, [M2], None))
 
+    def test_sensuroimaton_vain_yksin_tai_keskenaan(self):
+        """A1132: sensuroimatonta mallia ei yhdisteta muihin; yksi-tila ja pelkat sensuroimattomat kelpaavat."""
+        v, h = "cognitivecomputations/dolphin-mistral-24b-venice-edition", "nousresearch/hermes-4-405b"
+        k = Korvike()
+        self.assertEqual(yh.aja("yksi", ROOLIT, v, PERUS, k).malli, v)
+        for yhd, roolit, oletus in (("tarkastus", ROOLIT, v), ("tarkastus", {"vastaaja": v}, M2),
+                                    ("rinnakkais", {"vastaaja": v, "vastaaja2": h, "kokoaja": M1}, v)):
+            with self.subTest(yhd=yhd, roolit=roolit):
+                k = Korvike()
+                with self.assertRaisesRegex(yksityinen.YksityinenVirhe, "sensuroimatonta"):
+                    yh.aja(yhd, roolit, oletus, PERUS, k)
+                self.assertEqual(k.kutsut, [])
+        k = Korvike()
+        yh.aja("tarkastus", {"vastaaja": v, "tarkastaja": h}, h, PERUS, k)
+        self.assertEqual(k.mallit(), [v, h])
+
     def test_tarkastus_vastaaja_sitten_tarkastaja(self):
         k = Korvike()
         t = yh.aja("tarkastus", ROOLIT, M3, PERUS, k)

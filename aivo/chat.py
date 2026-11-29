@@ -79,6 +79,7 @@ from aivo import syvennys, taustaajo   # Syvenna-painike: Tonyn painallus kirjoi
 from aivo import korjaukset        # Tonyn palaute ja korjaukset yksityisen tilan vastauksiin (oma rivi)
 from aivo import hakukytkenta      # verkkohaun [[HAKU]]-merkinta ja Tonyn vahvistus (oma rivi)
 from aivo import lahdeviite        # [lahde: X] -viitteen sisaltotarkistus muistia vasten (oma rivi)
+from aivo import openrouter_zdr    # A1132: sensuroimattomat mallit erillaan muista (oma rivi)
 
 OLETUS_SALASANA = "/etc/aivo/chat-salasana"
 OLETUS_KIRJASTO = "/var/lib/aivo/kirjasto"
@@ -2012,7 +2013,8 @@ def tee_kasittelija(tila):
                     tulos = (502, {"virhe": str(e), "indeksi": oma_idx})
                     return
                 tarkistus = None
-                if tila.tarkista_yks is not None and malli:     # ennen merkintojen kasittelya: sama raaka vastaus
+                if tila.tarkista_yks is not None and malli and not openrouter_zdr.sekoittaa_sensuroimattoman(
+                        [malli, tila.roolit.get("tarkastaja") or malli]):     # A1132: ei muuta mallia sensuroimattoman tarkastajaksi
                     tarkistus = tila.tarkista_yks(muisti, historia, ohjeet, vastaus, malli,
                                                   yhd.kutsuja if yhd is not None else getattr(vastaus, "kutsuja", 1))
                     vastaus = tarkistus.teksti
