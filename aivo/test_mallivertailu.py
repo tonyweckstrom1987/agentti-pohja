@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from aivo import mallivertailu as mv, openrouter_kulut as ok, openrouter_zdr, yksityinen, yksityinen_or
+from aivo import sensuroimattomat
 
 LISTALTA = mv.NYKYINEN                       # AVOIMET_MALLIT-listalla
 LISTAN_ULKOPUOLELTA = "z-ai/glm-5.3"         # ehdokas, jota lista ei kata
@@ -376,7 +377,7 @@ class LippuTesti(unittest.TestCase):
             avoin = m in tuotanto
             self.assertIs(mv.tarkista_malli(m), avoin)
             self.assertIs(openrouter_zdr.avoin_malli(m), avoin)
-            self.assertIs(m in openrouter_zdr.SENSUROIMATTOMAT, avoin)
+            self.assertIs(m in sensuroimattomat.SENSUROIMATTOMAT, avoin)
             r = openrouter_zdr.rakenna_runko(m, [], yksityinen_chat=avoin)
             self.assertEqual(r["provider"], {"zdr": True, "data_collection": "deny"})
             self.assertTrue(yksityinen_or._zdr_kunnossa(r))

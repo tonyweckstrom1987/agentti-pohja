@@ -99,20 +99,6 @@ KIELLETYT_LIITTEET = (":free", ":batch", ":thinking", ":extended", ":online", ":
 _SALLITUT = frozenset(AVOIMET_MALLIT)
 
 
-# A1132 (29.11.2026): sensuroimattomia malleja ei yhdisteta qweniin, maverickiin eika muihin malleihin samassa
-# vastauksessa (yhdistelmat, itsetarkistus). Ne saavat olla vain keskenaan.
-SENSUROIMATTOMAT: frozenset[str] = frozenset({
-    "cognitivecomputations/dolphin-mistral-24b-venice-edition",
-    "nousresearch/hermes-4-405b",
-})
-
-
-def sekoittaa_sensuroimattoman(mallit: Iterable[Any]) -> bool:
-    """Tosi, jos joukossa on seka sensuroimaton etta muu malli (A1132). Tyhjat ja None ohitetaan."""
-    joukko = {m for m in mallit if m}
-    return bool(joukko & SENSUROIMATTOMAT) and bool(joukko - SENSUROIMATTOMAT)
-
-
 def avoin_malli(malli: Any) -> bool:
     """Tosi vain, jos malli on tasmalleen listalla AVOIMET_MALLIT (ei etuliitetta, ei liitetta)."""
     if not isinstance(malli, str) or not _MALLI_RE.fullmatch(malli):
