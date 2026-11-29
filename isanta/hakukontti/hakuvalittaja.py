@@ -9,7 +9,9 @@ Rajapinta (vain kontille 122, jaettu avain otsakkeessa Authorization: Bearer):
 
 Turvaperiaatteet (suunnitelma aivo-verkkohaku.md kohdat 3.3, 4 ja 8; Tonyn paatokset A1101):
 - Reitti tarkistetaan ennen jokaista pyyntoa Torin hallintasoketista (status/circuit-established=1).
-  Jos tarkistus epaonnistuu, vastaus on reitti_poikki. Suoraa yhteytta ei avata koskaan.
+  Jos piiria ei ole (Tor purkaa piirit tunnin kayttamattomyyden jalkeen), valittaja herattaa Torin komennolla
+  SIGNAL ACTIVE ja odottaa piiria enintaan HERATYS_S sekuntia (29.11.2026: muuten Tor ei koskaan saa liikennetta,
+  josta se heraisi). Jos piiria ei silloinkaan ole, vastaus on reitti_poikki. Suoraa yhteytta ei avata koskaan.
 - /haku pyytaa ennen hakua uuden piirin (SIGNAL NEWNYM), koska SearXNG ei laheta SOCKS-tunnusta.
 - /sivu kulkee Torin SOCKS-portin kautta (socks5h: nimi ratkaistaan Torissa, ei tassa kontissa).
   SOCKS-kayttajanimi on tunnus + jarjestysnumero, joten jokainen sivuhaku saa oman piirin (IsolateSOCKSAuth).
@@ -60,6 +62,8 @@ LAUSEKE_MAX = 300
 SEARXNG_VASTAUS_MAX = 2 * 1024 * 1024
 SAMANAIKAISIA_MAX = 4
 HALLINTA_AIKARAJA_S = 5.0
+HERATYS_S = 30.0          # Torin herattamisen jalkeen piiria odotetaan enintaan nain kauan
+HERATYS_VALI_S = 1.0
 AVAIN_MIN_PITUUS = 32
 TIEDOSTO_MAX_TAVUA = 4096
 PIIRILASKURIT_MAX = 1024
@@ -393,10 +397,16 @@ def _silmukka_osoite(isanta):
 # --- Tor: hallintasoketti (reitin tarkistus ja uusi piiri) ---
 
 class TorReitti:
-    def __init__(self, soketti="/run/tor/control", evaste="/run/tor/control.authcookie", aikaraja=HALLINTA_AIKARAJA_S):
+    def __init__(self, soketti="/run/tor/control", evaste="/run/tor/control.authcookie", aikaraja=HALLINTA_AIKARAJA_S,
+                 heratys_s=HERATYS_S, vali_s=HERATYS_VALI_S):
         self.soketti = soketti
         self.evaste = evaste
         self.aikaraja = min(aikaraja, HALLINTA_AIKARAJA_S)
+        self.heratys_s = max(0.0, min(float(heratys_s), HERATYS_S))
+        self.vali_s = max(0.01, float(vali_s))
+
+    def _piiri(self, s, f):
+        return "250-status/circuit-established=1" in self._komento(s, f, "GETINFO status/circuit-established")
 
     @staticmethod
     def _vastaus(tiedosto):
@@ -430,10 +440,15 @@ class TorReitti:
                 s.connect(self.soketti)
                 with s.makefile("rb") as f:
                     self._komento(s, f, "AUTHENTICATE " + evaste.hex())
-                    if vaadi_piiri:
-                        rivit = self._komento(s, f, "GETINFO status/circuit-established")
-                        if "250-status/circuit-established=1" not in rivit:
-                            raise Virhe("reitti_poikki", 503)
+                    if vaadi_piiri and not self._piiri(s, f):
+                        self._komento(s, f, "SIGNAL ACTIVE")       # heratys: Tor rakentaa piirit uudelleen
+                        loppu = time.monotonic() + self.heratys_s
+                        while True:
+                            if time.monotonic() >= loppu:
+                                raise Virhe("reitti_poikki", 503)
+                            time.sleep(self.vali_s)
+                            if self._piiri(s, f):
+                                break
                     if uusi_piiri:
                         self._komento(s, f, "SIGNAL NEWNYM")
                     try:

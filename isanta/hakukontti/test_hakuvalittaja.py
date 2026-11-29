@@ -271,6 +271,8 @@ class ValeTor:
             f.write(self.arvo)
         self.piiri = piiri
         self.newnym = 0
+        self.aktiivinen = 0
+        self.piiri_herattyessa = False   # tosi: SIGNAL ACTIVE rakentaa piirin
         self.komennot = []
         self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.s.bind(self.polku)
@@ -299,6 +301,11 @@ class ValeTor:
                     c.sendall(b"514 Authentication required\r\n")
                 elif rivi == "GETINFO status/circuit-established":
                     c.sendall(b"250-status/circuit-established=%d\r\n250 OK\r\n" % (1 if self.piiri else 0))
+                elif rivi == "SIGNAL ACTIVE":
+                    self.aktiivinen += 1
+                    if self.piiri_herattyessa:
+                        self.piiri = True
+                    c.sendall(b"250 OK\r\n")
                 elif rivi == "SIGNAL NEWNYM":
                     self.newnym += 1
                     c.sendall(b"250 OK\r\n")
@@ -347,7 +354,7 @@ class Pohja(unittest.TestCase):
         self.socks = ValeSocks(self.web.server_address, estetyt={"estetty.esimerkki.fi"})
         self.tor = ValeTor(self.tmp.name)
         self.loki = io.StringIO()
-        self.valittaja = hv.Valittaja(AVAIN, hv.TorReitti(self.tor.polku, self.tor.evaste),
+        self.valittaja = hv.Valittaja(AVAIN, hv.TorReitti(self.tor.polku, self.tor.evaste, heratys_s=0.3, vali_s=0.05),
                                       searxng="http://127.0.0.1:%d" % self.web.server_address[1],
                                       socks=self.socks.osoite, kaari=lambda s, isanta: s, loki=self.loki,
                                       **self.valittaja_lisa)
@@ -460,6 +467,26 @@ class Haku(Pohja):
         tila, runko = self.kutsu("/haku", {"lauseke": LAUSEKE, "tunnus": TUNNUS})
         self.assertEqual((tila, runko["virhe"]), (503, "reitti_poikki"))
         self.assertEqual(Web.pyynnot, [])
+
+    def test_tor_herataan_ja_haku_onnistuu(self):
+        """29.11.2026: tunnin kayttamattomyyden jalkeen piiria ei ole; SIGNAL ACTIVE ja odotus, sitten haku."""
+        self.tor.piiri, self.tor.piiri_herattyessa = False, True
+        self.assertEqual(self.kutsu("/haku", {"lauseke": LAUSEKE, "tunnus": TUNNUS})[0], 200)
+        self.assertEqual(self.tor.aktiivinen, 1)
+        self.assertEqual(self.tor.komennot[:4], ["AUTHENTICATE", "GETINFO", "SIGNAL", "GETINFO"])
+
+    def test_heratys_ei_auta_reitti_poikki_ilman_liikennetta(self):
+        self.tor.piiri = False
+        alku = time.monotonic()
+        tila, runko = self.kutsu("/haku", {"lauseke": LAUSEKE, "tunnus": TUNNUS})
+        self.assertEqual((tila, runko["virhe"]), (503, "reitti_poikki"))
+        self.assertEqual(self.tor.aktiivinen, 1)
+        self.assertGreaterEqual(time.monotonic() - alku, 0.25)
+        self.assertEqual(Web.pyynnot, [])
+
+    def test_heratysaika_rajattu(self):
+        r = hv.TorReitti("x", "y", heratys_s=999, vali_s=0)
+        self.assertEqual((r.heratys_s, r.vali_s), (hv.HERATYS_S, 0.01))
 
     def test_hallintasoketti_puuttuu_reitti_poikki(self):
         self.tor.sulje()

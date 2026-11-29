@@ -1,0 +1,1 @@
+- isanta/hakukontti/hakuvalittaja: kun Torilla ei ole piiriä (Tor purkaa piirit tunnin käyttämättömyyden jälkeen), välittäjä herättää Torin (SIGNAL ACTIVE) ja odottaa piiriä enintään 30 s ennen reitti_poikki-vastausta; aiemmin ensimmäinen haku tauon jälkeen epäonnistui aina.
