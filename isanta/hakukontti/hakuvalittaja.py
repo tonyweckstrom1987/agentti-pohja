@@ -62,7 +62,7 @@ LAUSEKE_MAX = 300
 SEARXNG_VASTAUS_MAX = 2 * 1024 * 1024
 SAMANAIKAISIA_MAX = 4
 HALLINTA_AIKARAJA_S = 5.0
-HERATYS_S = 30.0          # Torin herattamisen jalkeen piiria odotetaan enintaan nain kauan
+HERATYS_S = 15.0          # Torin herattamisen jalkeen piiria odotetaan enintaan nain kauan (Aivon asiakkaan raja 45 s = 15 + haun 30 s)
 HERATYS_VALI_S = 1.0
 AVAIN_MIN_PITUUS = 32
 TIEDOSTO_MAX_TAVUA = 4096
