@@ -174,6 +174,12 @@ class KeskustelulistaTesti(test_chat.ChatPalveluPohja):
         self.assertIn("/api/keskustelut?keskustelu=", html)
         self.assertIn("/api/avaa?keskustelu=", html)
 
+    def test_lista_sulkeutuu_oikeasti(self):
+        # #lista{display:flex} ohittaa hidden-attribuutin ilman omaa saantoa: lista ei sulkeutunut (Tony 30.11.)
+        html = chat.sivu_html("loopback")
+        self.assertIn("#lista[hidden]{display:none}", html)
+        self.assertIn("e.key!=='Escape'", html)
+
 
 class ListaYksikkoTesti(unittest.TestCase):
     def test_rikkinainen_ja_vieras_tiedosto_ohitetaan(self):

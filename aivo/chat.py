@@ -152,6 +152,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans
 header{padding:.6rem 1rem;border-bottom:1px solid var(--rk);display:flex;justify-content:space-between;align-items:center}
 header>span{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;justify-content:flex-end}
 #lista{max-height:50vh;overflow-y:auto;padding:.4rem 1rem;border-bottom:1px solid var(--rk);display:flex;flex-direction:column;gap:.3rem}
+#lista[hidden]{display:none}
 #lista button{display:block;width:100%;text-align:left;white-space:normal;word-wrap:break-word}
 #lista button.nyt{border:2px solid var(--fg)}
 #viestit{flex:1;overflow-y:auto;padding:1rem;display:flex;flex-direction:column;gap:.6rem}
@@ -582,6 +583,8 @@ async function keskustelut(){const L=document.getElementById('lista'),b=document
   i.onclick=()=>{if(e.id===kid){L.hidden=true;b.setAttribute('aria-expanded','false');return;}avaa(e.id);};L.appendChild(i);});
  L.hidden=false;b.setAttribute('aria-expanded','true');}
 document.getElementById('keskustelut').onclick=()=>{keskustelut().catch(()=>{});};
+document.onkeydown=e=>{if(e.key!=='Escape')return;const L=document.getElementById('lista');
+ if(!L.hidden){L.hidden=true;document.getElementById('keskustelut').setAttribute('aria-expanded','false');}};
 document.getElementById('uusi').onclick=aloita;
 document.getElementById('tila').onchange=e=>{if(e.target.value==='tyokalu'&&!confirm('Ty\u00f6kalutilassa viestit kulkevat Clauden pilvipalveluun. Jatketaanko?')){e.target.value='yksityinen';return;}aloita();};
 let lahetyksessa=false;

@@ -1,0 +1,1 @@
+- aivo/chat: keskustelulista sulkeutuu taas Keskustelut-painikkeesta ja Esc-näppäimestä. CSS-sääntö `#lista{display:flex}` ohitti `hidden`-attribuutin, joten lista jäi näkyviin.
