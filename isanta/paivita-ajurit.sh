@@ -43,7 +43,7 @@ ASETUKSET=${PAIVITA_ASETUKSET:-/etc/claude-jono/asetukset.env}   # systemd Envir
 POIS_YOJONO=".github"                          # sama kuin julkaisu/yojono-ajuri.conf POIS
 # Testit ajetaan puretussa uudessa kopiossa ennen vaihtoa. Koko sarja kaatuu CT115:ssa ymparistoeroihin (root, node
 # puuttuu), joten oletuksena ajetaan sama moduulijoukko kuin isanta/julkaisu/yojono-ajuri.conf.
-TESTI_POHJA=${PAIVITA_TESTI_POHJA:-test.test_pr_kutsu yojono.test_ajuri test.test_viikkoraportti claudejono.test_kaistat claudejono.test_ajuri claudejono.test_tarkastaja claudejono.test_aamukooste tools.test_kayttoonotto_ero}
+TESTI_POHJA=${PAIVITA_TESTI_POHJA:-test.test_pr_kutsu test.test_pr_kutsu_gitea yojono.test_ajuri test.test_viikkoraportti claudejono.test_kaistat claudejono.test_ajuri claudejono.test_tarkastaja claudejono.test_aamukooste tools.test_kayttoonotto_ero}
 TESTI_YOJONO=${PAIVITA_TESTI_YOJONO:-test.test_pr_kutsu yojono.test_ajuri test.test_viikkoraportti}
 SAVU_POHJA=${PAIVITA_SAVU_POHJA:-claudejono.ajuri claudejono.tarkastaja claudejono.aamukooste agentti.pr_kutsu}
 SAVU_YOJONO=${PAIVITA_SAVU_YOJONO:-yojono.ajuri agentti.pr_kutsu agentti.viikkoraportti}

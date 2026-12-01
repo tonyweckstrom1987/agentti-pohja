@@ -19,7 +19,14 @@ Turva ("koodi on laki"):
 Kaytto:
     python3 -m agentti.pr_kutsu tarkista REPO HAKEMISTO HAARA          # vain paikalliset tarkistukset, ei verkkoa
     python3 -m agentti.pr_kutsu pr REPO HAKEMISTO HAARA OTSIKKO KUVAUSTIEDOSTO
-Ymparisto: YOJONO_BOT_KAYTTAJA (oletus agenttifirma-bot), YOJONO_BOT_TUNNUS, YOJONO_PR_TILA.
+Ymparisto: YOJONO_BOT_KAYTTAJA (oletus agenttifirma-bot), YOJONO_BOT_TUNNUS, YOJONO_PR_TILA. Gitean osoite- ja tunnuspolku ovat kiinteat.
+
+Gitea (A1175, A1191): REPO `tyokalukirjasto` kulkee aina Gitean kautta (GITEA_REPOT), ei koskaan GitHubiin. Botti on repon
+yhteistyokumppani (ei forkkia): push suoraan samaan repoon vain haaraan `yo/<nimi>` (ei mainia, ei force), PR kutsulla
+POST /api/v1/repos/{omistaja}/{repo}/pulls. Omistaja ja repo ovat kovakoodattuja (GITEA_OMISTAJA, GITEA_REPOT). Osoite luetaan
+tiedostosta (oletus /etc/claudejono-pr/gitea-osoite; vain https:// + tailnet-nimi kelpaa, ei IP:ta, ei julkista nimea).
+Tunnus luetaan tiedostosta (oletus /etc/claudejono-pr/gitea.token, prbotti 0400), ei koskaan argumenttina, URL:ssa tai tulosteessa.
+Sama paivaraja kuin GitHub-PR:issa. Mainin suojaus Giteassa (yhdistaa vain Tony) on varsinainen raja.
 """
 import json
 import os
@@ -38,7 +45,8 @@ from . import github_app
 
 OMISTAJA = "tonyweckstrom1987"
 OLETUS_BOTTI = "agenttifirma-bot"
-KIELLETYT_REPOT = ("tonyweckstrom1987.github.io", "agenttifirma-docs")   # julkaisu Tonyn nimissa / Tonyn paatokset
+# tyokalukirjasto: vain Gitea (S6, A1191), ei koskaan GitHubiin; ks. Gitea-osio alempana.
+KIELLETYT_REPOT = ("tonyweckstrom1987.github.io", "agenttifirma-docs", "tyokalukirjasto")   # julkaisu Tonyn nimissa / Tonyn paatokset
 REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 REPOT = ("agentti-pohja", "mcp-model-router", "ai-pr-reviewer-action", "llm-stopcheck", "ideapankki", "evalkit", "kauppatiimi", "mcp-doctor", "llm-cassette")
 HAARA_RE = re.compile(r"^yo/[a-z0-9][a-z0-9._-]{0,59}$")
@@ -62,7 +70,9 @@ AGENTILTA_KIELLETYT_RE = re.compile(
 # agentti saa muuttaa strategiaa, analyysia, testeja ja paperiasetuksia, mutta oikean rahan lukot pysyvat Tonyn kasissa:
 # riskivahti, salkku, kirjanpito, asetusten valitsin (fail closed), palvelu-/ajastintiedostot, data/ ja tietokannat.
 REPON_SUOJATUT = {"kauppatiimi": re.compile(
-    r"(^|/)(riskivahti\.py|salkku\.py|kirjanpito\.py|asetukset\.py|rajat\.py|config\.py)$|\.(service|timer|db|sqlite3?)$|^data/")}
+    r"(^|/)(riskivahti\.py|salkku\.py|kirjanpito\.py|asetukset\.py|rajat\.py|config\.py)$|\.(service|timer|db|sqlite3?)$|^data/"),
+    # tyokalukirjasto (Gitea): botti pushaa samaan repoon (ei forkkia), joten tyonkulkutiedosto kaynnistyisi pushista. Ei tyonkulkuja.
+    "tyokalukirjasto": re.compile(r"(^|/)\.(gitea|github|forgejo)(/|$)")}
 SALAINEN_RE = re.compile(r"(\.env|token|secret|api_?key|\.pem|id_ed25519|id_rsa)", re.IGNORECASE)
 # Koodiportti (virheiden ehkaisy, tehtava 2026-11-03-04): PR:n kuvauksessa pitaa olla rivi "Todennettu kaytossa: miten".
 # Tyhja arvo, viiva tai pelkka paikkamerkki ei kelpaa. Tarkistus koskee vain sita osaa, joka oikeasti paatyy PR:n runkoon.
@@ -192,7 +202,11 @@ def tarkista(repo, hakemisto, haara, pohja=None, suorita=subprocess.run):
     """Paikalliset tarkistukset ilman verkkoa. Palauttaa muutetut tiedostot tai nostaa PrVirhen."""
     if not sallittu_repo(repo):
         raise PrVirhe("repo ei ole sallittu: " + str(repo))
-    pohja = pohja or pohja_haara(repo)
+    return _tarkista_paikallinen(repo, hakemisto, haara, pohja or pohja_haara(repo), suorita)
+
+
+def _tarkista_paikallinen(repo, hakemisto, haara, pohja, suorita):
+    """Haaran muoto, erotus pohjaan, tiedostomaara ja polkurajat (yhteinen GitHubille ja Gitealle)."""
     if not isinstance(haara, str) or not HAARA_RE.match(haara):
         raise PrVirhe("haaran pitaa olla muotoa yo/<nimi> (pienet kirjaimet, numerot, . _ -)")
     if not os.path.isdir(os.path.join(hakemisto, ".git")):
@@ -212,7 +226,7 @@ def tarkista(repo, hakemisto, haara, pohja=None, suorita=subprocess.run):
         raise PrVirhe("agentin omia suojakaiteita tai salaisuuksia muutettu, kirjaa tarve Tonylle: " + ", ".join(huonot[:5]))
     rajatut = [t for t in tiedostot if not sallittu_polku(repo, t)]
     if rajatut:
-        raise PrVirhe("repon %s suojattuja polkuja muutettu (oikean rahan lukot), tee kasin: %s" % (repo, ", ".join(rajatut[:5])))
+        raise PrVirhe("repon %s suojattuja polkuja muutettu (repon lisasuojaus: kauppatiimissa oikean rahan lukot, tyokalukirjastossa tyonkulut), tee kasin: %s" % (repo, ", ".join(rajatut[:5])))
     return tiedostot
 
 
@@ -518,6 +532,166 @@ def avaa_pr(repo, haara, botti, otsikko, kuvaus, tunnus, avaa=urllib.request.url
     return osoite
 
 
+# --- Gitea (tyokalukirjasto) -----------------------------------------------------------------------------------------
+# Tonyn paatokset A1175 (vaihtoehto B) ja A1191 (rajattu Gitea-tunnus). Ainoa sallittu Gitea-repo on tyokalukirjasto.
+# Osoite ei ole repossa (julkinen repo: ei tailnet-nimia, test_repo). Tony kirjoittaa sen tiedostoon OLETUS_GITEA_OSOITE.
+OLETUS_GITEA_OSOITE = "/etc/claudejono-pr/gitea-osoite"
+GITEA_URL_RE = re.compile(r"^https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z0-9-]{1,63}\.ts\.net$")   # vain tailnet-nimi
+GITEA_OMISTAJA = "tony"
+GITEA_REPOT = ("tyokalukirjasto",)
+GITEA_POHJA = "main"
+OLETUS_GITEA_TUNNUS = "/etc/claudejono-pr/gitea.token"
+GITEA_TUNNUS_RE = re.compile(r"^[0-9a-f]{40}$")             # Gitean henkilokohtainen paasytunnus (40 heksamerkkia)
+GITEA_ALAKUULO = "\n\n---\nAgentin tekema ehdotus. Vain Tony yhdistaa (mainin suojaus Giteassa)."
+
+
+def sallittu_gitea_repo(repo):
+    return isinstance(repo, str) and repo in GITEA_REPOT
+
+
+def lue_gitea_tunnus(polku):
+    """Lukee Gitea-tunnuksen tiedostosta ja tarkistaa muodon. Virheilmoitus ei sisalla tunnusta."""
+    try:
+        with open(polku, encoding="ascii") as f:
+            tunnus = f.read().strip()
+    except (OSError, UnicodeDecodeError):
+        raise PrVirhe("Gitea-tunnustiedostoa ei voi lukea: " + polku)
+    if not GITEA_TUNNUS_RE.match(tunnus):
+        raise PrVirhe("Gitea-tunnustiedoston muoto ei kelpaa")
+    return tunnus
+
+
+def lue_gitea_osoite(polku):
+    """Lukee Gitean osoitteen (https://<nimi>.<tailnet>.ts.net) tiedostosta. Muu muoto (IP, http, polku, portti) hylataan."""
+    try:
+        with open(polku, encoding="ascii") as f:
+            osoite = f.read().strip().rstrip("/")
+    except (OSError, UnicodeDecodeError):
+        raise PrVirhe("Gitean osoitetiedostoa ei voi lukea: " + polku)
+    if not GITEA_URL_RE.match(osoite):
+        raise PrVirhe("Gitean osoite ei kelpaa (vain https:// ja tailnet-nimi)")
+    return osoite
+
+
+def _gitea_api(url, polku):
+    return "%s/api/v1/repos/%s/%s" % (url, GITEA_OMISTAJA, polku)
+
+
+def _gitea_pyynto(osoite, tunnus, data=None, method=None):
+    """Pyynto, jonka Authorization-otsake ei seuraa uudelleenohjausta toiseen osoitteeseen (add_unredirected_header)."""
+    pyynto = urllib.request.Request(osoite, data=data, method=method, headers={
+        "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "yojono-pr-kutsu"})
+    pyynto.add_unredirected_header("Authorization", "token " + tunnus)
+    return pyynto
+
+
+def tarkista_gitea(repo, hakemisto, haara, suorita=subprocess.run):
+    """Paikalliset tarkistukset Gitea-PR:lle (ei verkkoa): vain GITEA_REPOT, haara yo/<nimi>, samat polkurajat kuin GitHubissa."""
+    if not sallittu_gitea_repo(repo):
+        raise PrVirhe("Gitea-repo ei ole sallittu: " + str(repo))
+    return _tarkista_paikallinen(repo, hakemisto, haara, GITEA_POHJA, suorita)
+
+
+def pushaa_gitea(url, hakemisto, repo, haara, botti, tunnuspolku, suorita=subprocess.run):
+    """Pushaa haaran yo/<nimi> suoraan Gitean repoon (ei force, ei mainia). Tunnus kulkee vain askpass-skriptin kautta."""
+    if not sallittu_gitea_repo(repo) or not HAARA_RE.match(haara):
+        raise PrVirhe("Gitea-push: repo tai haara ei kelpaa")
+    with tempfile.TemporaryDirectory() as tmp:
+        ymp = _git_ymparisto(tmp, botti, tunnuspolku)
+        kohde = "%s/%s/%s.git" % (url, GITEA_OMISTAJA, repo)
+        refspec = "refs/heads/%s:refs/heads/%s" % (haara, haara)
+        r = suorita(["git", "-C", hakemisto, "-c", "credential.helper=", "-c", "core.hooksPath=/dev/null",
+                     "push", kohde, refspec], capture_output=True, text=True, timeout=180, check=False, env=ymp)
+    if r.returncode != 0:
+        loppu = ((r.stderr or "") + (r.stdout or "")).strip()[-300:]
+        raise PrVirhe("Gitea-push epaonnistui (onko botti yhteistyokumppani ja tunnus voimassa?): " + loppu)
+
+
+def _gitea_pr_osoite(url, tieto):
+    osoite = tieto.get("html_url") if isinstance(tieto, dict) else None
+    if isinstance(osoite, str) and osoite.startswith("%s/%s/" % (url, GITEA_OMISTAJA)):
+        return osoite
+    return None
+
+
+def olemassa_oleva_gitea_pr(url, repo, haara, tunnus, avaa):
+    """(numero, osoite) avoimelle PR:lle haarasta haara -> main samassa repossa, tai None (myos virheissa)."""
+    kysely = urllib.parse.urlencode({"state": "open", "limit": 50})
+    pyynto = _gitea_pyynto(_gitea_api(url, "%s/pulls?%s" % (repo, kysely)), tunnus)
+    try:
+        with avaa(pyynto, timeout=30) as vastaus:
+            lista = json.loads(vastaus.read().decode("utf-8"))
+    except (urllib.error.URLError, ValueError, OSError):
+        return None
+    for pr in lista if isinstance(lista, list) else []:
+        if not isinstance(pr, dict):
+            continue
+        head, base = pr.get("head") or {}, pr.get("base") or {}
+        if (isinstance(head, dict) and head.get("ref") == haara and isinstance(base, dict) and base.get("ref") == GITEA_POHJA
+                and isinstance(pr.get("number"), int) and _gitea_pr_osoite(url, pr)):
+            return pr["number"], _gitea_pr_osoite(url, pr)
+    return None
+
+
+def avaa_gitea_pr(url, repo, haara, otsikko, kuvaus, tunnus, avaa):
+    """Avaa PR:n haarasta yo/<nimi> mainiin. Jos haaralle on jo avoin PR (Gitea: 409), paivittaa otsikon ja kuvauksen PATCHilla."""
+    runko = {
+        "title": pr_otsikko(otsikko),
+        "head": haara,
+        "base": GITEA_POHJA,
+        "body": str(kuvaus)[:KUVAUS_MAX] + GITEA_ALAKUULO,
+    }
+    pyynto = _gitea_pyynto(_gitea_api(url, repo + "/pulls"), tunnus, data=json.dumps(runko).encode(), method="POST")
+    try:
+        with avaa(pyynto, timeout=30) as vastaus:
+            osoite = _gitea_pr_osoite(url, json.loads(vastaus.read().decode("utf-8")))
+    except urllib.error.HTTPError as e:
+        if e.code in (409, 422):
+            olemassa = olemassa_oleva_gitea_pr(url, repo, haara, tunnus, avaa)
+            if olemassa:
+                numero, osoite = olemassa
+                paivitys = _gitea_pyynto(_gitea_api(url, "%s/pulls/%d" % (repo, numero)), tunnus, method="PATCH",
+                                         data=json.dumps({"title": runko["title"], "body": runko["body"]}).encode())
+                try:
+                    with avaa(paivitys, timeout=30) as vastaus:
+                        tieto = json.loads(vastaus.read().decode("utf-8"))
+                except urllib.error.HTTPError as e2:
+                    return osoite + " (haara paivitetty; otsikkoa ja kuvausta EI paivitetty: HTTP %s)" % e2.code
+                except (urllib.error.URLError, ValueError, OSError) as e2:
+                    return osoite + " (haara paivitetty; otsikkoa ja kuvausta EI paivitetty: %s)" % type(e2).__name__
+                if not isinstance(tieto, dict) or str(tieto.get("body", "")).strip() != runko["body"].strip():
+                    return osoite + " (haara paivitetty; otsikkoa ja kuvausta EI paivitetty: vastaus ei vastaa lahetettya)"
+                return osoite + " (paivitetty: haara, otsikko ja kuvaus)"
+        raise PrVirhe("Gitea hylkasi PR:n (HTTP %s)" % e.code)
+    except (urllib.error.URLError, ValueError, OSError) as e:
+        raise PrVirhe("Gitea-PR-pyynto epaonnistui: " + type(e).__name__)
+    if not osoite:
+        raise PrVirhe("Gitean vastauksesta puuttuu PR:n osoite")
+    return osoite
+
+
+def luo_gitea_pr(repo, hakemisto, haara, otsikko, kuvaus, env=None, suorita=None, avaa=None):
+    """Koko Gitea-ketju: tarkistukset, paivaraja, push (vain yo/-haara), PR. Palauttaa PR:n osoitteen.
+
+    Osoite- ja tunnuspolun voi vaihtaa vain antamalla env-parametrin, jossa on YOJONO_GITEA_OSOITE tai YOJONO_GITEA_TUNNUS
+    (testit). Paaohjelma (env=None) kayttaa aina kiinteita polkuja OLETUS_GITEA_*, vaikka prosessin ymparistossa olisi
+    YOJONO_GITEA_*-muuttujia. YOJONO_PR_TILA ja YOJONO_BOT_KAYTTAJA luetaan ymparistosta kuten GitHub-polulla."""
+    polut = {} if env is None else env
+    env = os.environ if env is None else env
+    suorita = suorita or subprocess.run
+    avaa = avaa or urllib.request.urlopen
+    tarkista_todennus(kuvaus)
+    botti = botti_kayttaja(env)
+    tarkista_gitea(repo, hakemisto, haara, suorita=suorita)
+    url = lue_gitea_osoite(polut.get("YOJONO_GITEA_OSOITE", OLETUS_GITEA_OSOITE))
+    tunnuspolku = polut.get("YOJONO_GITEA_TUNNUS", OLETUS_GITEA_TUNNUS)
+    tunnus = lue_gitea_tunnus(tunnuspolku)                 # puuttuva/virheellinen osoite tai tunnus ei kuluta paivarajaa
+    if not varaa_paikka(env.get("YOJONO_PR_TILA", OLETUS_TILA)):
+        raise PrVirhe("paivaraja %d PR-yritysta taynna" % RAJA_PAIVASSA)
+    pushaa_gitea(url, hakemisto, repo, haara, botti, tunnuspolku, suorita=suorita)
+    return avaa_gitea_pr(url, repo, haara, otsikko, kuvaus, tunnus, avaa)
+
+
 def luo_pr(repo, hakemisto, haara, otsikko, kuvaus, env=None, suorita=subprocess.run, avaa=urllib.request.urlopen):
     """Koko ketju: tarkistukset, paivaraja, push, PR. Palauttaa PR:n osoitteen."""
     env = os.environ if env is None else env
@@ -538,7 +712,7 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
         if len(argv) == 4 and argv[0] == "tarkista":
-            tiedostot = tarkista(argv[1], argv[2], argv[3])
+            tiedostot = (tarkista_gitea if sallittu_gitea_repo(argv[1]) else tarkista)(argv[1], argv[2], argv[3])
             print("ok: %d tiedostoa" % len(tiedostot))
             return 0
         if len(argv) == 6 and argv[0] == "pr":
@@ -547,7 +721,10 @@ def main(argv=None):
             varoitus = kuvaus_varoitus(kuvaus)
             if varoitus:
                 print("pr_kutsu: " + varoitus, file=sys.stderr)
-            print(luo_pr(argv[1], argv[2], argv[3], argv[4], kuvaus))
+            if sallittu_gitea_repo(argv[1]):
+                print(luo_gitea_pr(argv[1], argv[2], argv[3], argv[4], kuvaus))
+            else:
+                print(luo_pr(argv[1], argv[2], argv[3], argv[4], kuvaus))
             return 0
     except PrVirhe as e:
         print("pr_kutsu: %s" % e, file=sys.stderr)
