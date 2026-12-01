@@ -135,6 +135,17 @@ class TestKoko(Pohja):
         self.assertEqual([x[0] for x in pois], ["b"])
         self.assertEqual(summa, 100)
 
+    def test_tiedostonimi_on_kirjaimellinen_polku_eika_kuvio(self):
+        # K7/9a: "[ab]" olisi pathspec-kuviona osunut myos tiedostoihin "a" ja "b", jolloin niiden patch toistuisi.
+        self.commit("2026-11-03", **{"[ab]": "kuvio\n", "a": "aaa\n", "b": "bbb\n", "x*": "tahti\n", "xy": "xy\n"})
+        muutokset = {m[0]: m[2].decode() for m in rajaus.tiedostomuutokset(self.repo, rajaus.TYHJA_PUU)}
+        self.assertEqual(sorted(muutokset), ["[ab]", "a", "b", "x*", "xy"])
+        self.assertIn("+kuvio", muutokset["[ab]"])
+        self.assertNotIn("aaa", muutokset["[ab]"])
+        self.assertNotIn("bbb", muutokset["[ab]"])
+        self.assertNotIn("+xy", muutokset["x*"])
+        self.assertEqual(muutokset["[ab]"].count("diff --git"), 1)
+
     def test_virheellinen_repo_hylataan(self):
         with self.assertRaises(ValueError):
             rajaus.rajaa(self.repo, self.tmp / "u", self.perus, "../x")

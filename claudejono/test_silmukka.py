@@ -76,6 +76,19 @@ class Tarkistin(unittest.TestCase):
                       "Lue testitulokset ja kirjoita yhteenveto."):
             self.assertEqual(silmukka.tarkista_tehtava(teht(lause)), ("ok", ""), lause)
 
+    def test_tilaa_partitiivina_ei_ole_rahaa(self):
+        # K7/49.14: "tilaa" = sanan "tila" partitiivi (paatokset 8.11. rivi 20), ei tilaamista.
+        for lause in ("Tee PR vasta, kun kauppatiimiss\u00e4 on tilaa.", "Kun jonossa on tilaa, avaa PR.",
+                      "Tilaa on v\u00e4h\u00e4n.", "Jos tilaa j\u00e4\u00e4, lis\u00e4\u00e4 testi.", "Raportti vie tilaa.",
+                      "Levyll\u00e4 on tarpeeksi tilaa testidatalle.", "PR-jonossa oli tilaa kahdelle."):
+            with self.subTest(lause=lause):
+                self.assertEqual(silmukka.tarkista_tehtava(teht(lause)), ("ok", ""))
+
+    def test_tilaa_verbina_on_rahaa(self):
+        for lause in ("Tilaa uusi VPS.", "Tony tilaa palvelimen.", "Tilaa domain portfoliolle.", "Tilataan GPU-aikaa."):
+            with self.subTest(lause=lause):
+                self.assertEqual(silmukka.tarkista_tehtava(teht(lause)), ("sunnuntai", "raha"))
+
     def test_kieltolause_ei_laukaise(self):
         t = teht("Ei kulukattojen, oikeuksien eika ajastinten muutoksia. Ala julkaise mitaan. Ilman rahankayttoa.")
         self.assertEqual(silmukka.tarkista_tehtava(t), ("ok", ""))

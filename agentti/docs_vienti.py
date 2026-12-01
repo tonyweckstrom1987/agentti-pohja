@@ -342,11 +342,17 @@ def _peru_kuiva(tyo, aivo):
 
 
 def _pushaa_aiempi(tyo, osoite, env):
-    """Pushaa tyoklooonin HEADin tyhjaan etarepoon vain, jos jokainen sen polku on jommankumman ajon allowlistissa."""
+    """Pushaa tyoklooonin HEADin tyhjaan etarepoon vain, jos jokainen sen polku on jommankumman ajon allowlistissa.
+
+    K7/29: tarkistetaan myos koko historia (git log -m --name-only), ei vain HEAD-puuta: jos aiempi commit lisasi
+    kielletyn tiedoston ja myohempi poisti sen, tiedosto olisi muuten mennyt historiassa etarepoon."""
     rc, puu = _git(tyo, "ls-tree", "-r", "--name-only", "HEAD")
     if rc != 0:
         raise ViennitVirhe("git ls-tree epaonnistui")
-    polut = [n for n in puu.splitlines() if n]
+    rc, historia = _git(tyo, "log", "-m", "--no-renames", "--name-only", "--format=", "-z", "HEAD")
+    if rc != 0:
+        raise ViennitVirhe("git log epaonnistui")
+    polut = [n for n in puu.splitlines() if n] + [n.strip("\n") for n in historia.split("\0") if n.strip("\n")]
     if any(not (_sallittu_kohde(n, False) or _sallittu_kohde(n, True)) for n in polut):
         raise ViennitVirhe("aiemmassa commitissa on allowlistin ulkopuolisia polkuja; ei pushata")
     rc, _ = _git(tyo, "push", "-q", osoite, "HEAD:refs/heads/" + HAARA, env=env)

@@ -822,6 +822,40 @@ class Toistuvuus(Pohja):
             self.vie()
         self.assertEqual(self.etelkm(), 0)
 
+    def test_aiempaa_committia_ei_pushata_jos_historiassa_kielletty_polku(self):
+        # K7/29: kielletty tiedosto lisattiin ja poistettiin myohemmin; HEAD-puu on puhdas, mutta historia ei.
+        self.kirjoita("tulokset/a.md", "a")
+        self.tyo.mkdir(parents=True)
+        git("init", "-q", "-b", "main", cwd=self.tyo)
+        (self.tyo / "salaisuus.txt").write_text("x")
+        git("add", "-A", cwd=self.tyo)
+        git("-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "x", cwd=self.tyo)
+        (self.tyo / "salaisuus.txt").unlink()
+        (self.tyo / "tulokset").mkdir()
+        (self.tyo / "tulokset" / "a.md").write_text("a")
+        git("add", "-A", cwd=self.tyo)
+        git("-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "y", cwd=self.tyo)
+        with self.assertRaises(dv.ViennitVirhe) as ctx:
+            self.vie()
+        self.assertIn("allowlistin ulkopuolisia", str(ctx.exception))
+        self.assertEqual(self.etelkm(), 0)
+
+    def test_aiempi_puhdas_historia_pushataan(self):
+        # Vastakoe: historia, jossa on vain sallittuja polkuja (myos poistettu sallittu tiedosto), pushataan.
+        self.kirjoita("tulokset/a.md", "a")
+        self.tyo.mkdir(parents=True)
+        git("init", "-q", "-b", "main", cwd=self.tyo)
+        (self.tyo / "tulokset").mkdir()
+        (self.tyo / "tulokset" / "vanha.md").write_text("v")
+        git("add", "-A", cwd=self.tyo)
+        git("-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "x", cwd=self.tyo)
+        (self.tyo / "tulokset" / "vanha.md").unlink()
+        (self.tyo / "tulokset" / "a.md").write_text("a")
+        git("add", "-A", cwd=self.tyo)
+        git("-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "y", cwd=self.tyo)
+        self.assertIn("pushattu: aiempi commit", self.vie())
+        self.assertEqual(self.etepolut(), ["tulokset/a.md"])
+
     def test_kuiva_perusajo_ei_pysayta_aivo_ajoa(self):
         self.kirjoita("kompassi.md", "k")
         self.vie(aivo=True)

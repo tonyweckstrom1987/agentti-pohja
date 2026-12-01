@@ -14,6 +14,7 @@ import io
 import json
 import os
 import posixpath
+import pwd
 import re
 import shutil
 import socket
@@ -356,8 +357,15 @@ def tehtavan_kaista(polku, kaistoja=KAISTOJA_MAX):
     """Tehtavan `Kaista: N` -rivi. Palauttaa kaistanumeron tai None (vapaa tehtava).
     Rivi on dataa: puuttuva, lukukelvoton tai kaistojen maaran ulkopuolinen arvo (esim. Kaista: 3 kun kaistoja on 2)
     tulkitaan vapaaksi, jotta kiinnitys ei jaa ikuisesti ottajaa vaille. Ensimmainen rivi ratkaisee."""
+    # K7/49.9: ajuri on root ja tiedosto dataa: ei seurata symlinkkia eika jaada FIFOon jumiin (vain tavallinen tiedosto).
     try:
-        with open(polku, "rb") as f:
+        fd = os.open(str(polku), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                return None
             teksti = f.read(KAISTARIVI_LUKU_MAX).decode("utf-8", "replace")
     except OSError:
         return None
@@ -523,8 +531,14 @@ MITTARI_RE = re.compile(_RIVI + r"mittari\b[*_]*\s*:")
 TODENNUS_RE = re.compile(_RIVI + r"todennus\b[*_]*\s*:|(?i:todennettu\s+k[a\u00e4]yt[o\u00f6]ss[a\u00e4]\s*:)")   # oma rivi tai Valmis kun -lauseen "Todennettu kaytossa: miten"
 # Kelloportti = kasky odottaa ("aja vasta ...", "tee vasta klo 22") tai lause, joka alkaa "vasta klo <aika>". Pelkka maininta
 # ("tulos valmistuu vasta klo 8", lainaus saannosta) ei ole portti eika saa hylata tehtavaa.
+# K7/10 (tonylle.md 27.11. klo 9.43): passiivi ("ajetaan", "tehdaan") on usein suunnitelman kuvausta ("vaihto tehdaan vasta,
+# kun osumaprosentti ..."), joten se on portti vain, kun "vasta" -sanaa seuraa aika (klo, kello, numero tai aikasana).
+# Kaskymuodot (aja, tee, suorita, aloita, kaynnista, odota) hylataan kuten ennen.
+_AIKA = (r"(?:klo|kello|\d|huomenna|ylihuomenna|aamulla|illalla|y[o\u00f6]ll[a\u00e4]|keskiy[o\u00f6]n|"
+         r"(?:maanan|tiis|keskiviikko|tors|perjan|lauan|sunnun)tai\w*|ensi\s+viiko\w*|viikonlopu\w*)")
 KELLOPORTTI_RE = re.compile(
-    r"(?i)\b(?:aja|ajetaan|tee|tehd[a\u00e4][a\u00e4]n|suorita|aloita|k[a\u00e4]ynnist[a\u00e4]|odota)\s+vasta\b[^.!?\n]{0,40}"
+    r"(?i)\b(?:aja|tee|suorita|aloita|k[a\u00e4]ynnist[a\u00e4]|odota)\s+vasta\b[^.!?\n]{0,40}"
+    r"|\b(?:ajetaan|tehd[a\u00e4][a\u00e4]n)\s+vasta\s+" + _AIKA + r"[^.!?\n]{0,40}"
     r"|(?:^|[.!?\n]\s*)vasta\s+(?:klo|kello)\s*\d[^.!?\n]{0,30}")
 
 
@@ -699,6 +713,18 @@ def lapsen_ajo(kehote, env, tyohak, kaista=1, malli=None, lisaliput=()):
     return [RUNUSER, "-u", kayttaja, "--", *kom], alaenv, str(kaistan_tyohak(tyohak, kaista))
 
 
+def _chown_ilman_linkkeja(polku, kayttaja):
+    """K7/49.9: chown avatun kuvaajan kautta. Polun viimeinen osa ei saa olla symlinkki (O_NOFOLLOW) ja sen pitaa olla
+    hakemisto (O_DIRECTORY, joten FIFO ei jumita). shutil.chown seuraisi symlinkkia: agentti voisi ohjata rootin chownin
+    esimerkiksi hakemistoon /etc/sudoers.d (tulos 2026-11-16-11). Virhe nousee kutsujalle (OSError tai LookupError)."""
+    uid = pwd.getpwnam(kayttaja).pw_uid
+    fd = os.open(str(polku), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        os.fchown(fd, uid, -1)
+    finally:
+        os.close(fd)
+
+
 def luo_kaistan_tyohak(tyohak, kaista, env):
     """Luo tyohakemiston (kaista 1: <tyohak>/tyo). Kaistojen 2..3 alihakemisto annetaan agenttikayttajalle, jotta se voi kirjoittaa siihen."""
     h = kaistan_tyohak(tyohak, kaista)
@@ -706,7 +732,7 @@ def luo_kaistan_tyohak(tyohak, kaista, env):
     kayttaja = env.get("CLAUDEJONO_KAYTTAJA", "")
     if kaista > 1 and kayttaja:
         try:
-            shutil.chown(h, user=kayttaja)
+            _chown_ilman_linkkeja(h, kayttaja)
         except (OSError, LookupError):
             pass
     return h
@@ -961,12 +987,15 @@ def vapaa_docs_polku(suht):
 def valmistele_docs_ulos(kaista_hak, env):
     """Tyhja docs-ulos/ ennen ajoa (vanha sisalto pois), agenttikayttajan omistukseen."""
     ulos = Path(kaista_hak) / DOCS_ULOS
-    shutil.rmtree(ulos, ignore_errors=True)
+    if ulos.is_symlink() or (os.path.lexists(ulos) and not ulos.is_dir()):
+        ulos.unlink()             # K7/49.9: symlinkki (tai FIFO) poistetaan itsenaan; rmtree nielisi virheen ja mkdir hyvaksyisi linkin
+    else:
+        shutil.rmtree(ulos, ignore_errors=True)
     ulos.mkdir(parents=True, exist_ok=True)
     kayttaja = env.get("CLAUDEJONO_KAYTTAJA", "")
     if kayttaja:
         try:
-            shutil.chown(ulos, user=kayttaja)
+            _chown_ilman_linkkeja(ulos, kayttaja)
         except (OSError, LookupError):
             pass
     return ulos

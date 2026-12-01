@@ -41,10 +41,17 @@ SUUNTA_RE = re.compile(r"^[ \t]*Suunta:[ \t]*(jatkoa|uusi)\b", re.IGNORECASE | r
 _A = "[a\u00e4]"
 _O = "[o\u00f6]"
 MUUTA = r"(?:lis" + _A + r"|muuta|muokkaa|vaihda|aseta|nosta|laske|kasvata|poista|laajenna|my" + _O + r"nn" + _A + r"|anna|asenna|luo|ota k" + _A + r"ytt" + _O + _O + r"n|s" + _A + _A + r"d" + _A + r")\w*"
+# K7/49.14 (viikko/paatokset-2026-11-08.md rivi 20): "tilaa" on myos sanan "tila" partitiivi ("kun kauppatiimissa on tilaa").
+# Verbiksi (rahan kaytto) se tulkitaan, kun sita ei edella olemisen tai maaran sana eika seuraa "on"/"ei"/"jaa"/"riittaa".
+TILAA = ("".join(r"(?<!\b%s )" % w for w in (
+    "on", "ole", "oli", "olla", "ollut", "olisi", "j" + _A + _A, "vie", "viev" + _A + "t", "tee", "tekee", "anna", "antaa",
+    "v" + _A + "h" + _A + "n", "lis" + _A + _A, "paljon", "vapaata", "tarpeeksi", "riitt" + _A + "v" + _A + "sti",
+    "enemm" + _A + "n", "v" + _A + "hemm" + _A + "n", "vapautuu", "vapauttaa", "s" + _A + _A + "st" + _A + _A))
+         + r"\btilaa\b(?!\s+(?:on|oli|ei|j" + _A + _A + r"|riitt\w*|loppu\w*|vapautu\w*)\b)")
 LUOKAT = {
     "julkaisu": re.compile(r"\bjulkaise\b|\bjulkaisen\b|\bjulkaisemme\b|\bjulkaistaan\b|npm publish|gh release|\bpostaa\b|merkitse julkaistuksi",
                            re.IGNORECASE),
-    "raha": re.compile(r"\b(?:osta(?! ja pid)|ostaa|ostetaan|maksa|maksaa|maksetaan|tilaa|tilataan|hanki|hankitaan|sijoita|sijoitetaan)\b",
+    "raha": re.compile(r"\b(?:osta(?! ja pid)|ostaa|ostetaan|maksa|maksaa|maksetaan|" + TILAA + r"|tilataan|hanki|hankitaan|sijoita|sijoitetaan)\b",
                        re.IGNORECASE),
     "oikeudet": re.compile(r"\bsudoers|\bvisudo|\bchmod|\bchown|\bsetfacl|\bdeploy.?key"
                            r"|" + MUUTA + r"\s+(?:\w+\s+){0,3}(?:oikeu\w*|permission\w*)", re.IGNORECASE),

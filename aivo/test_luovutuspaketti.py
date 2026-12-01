@@ -355,6 +355,19 @@ class PaluuTesti(PakettiPohja):
             chat.Tila(chat.tiivista_salasana("salasana-12345"), self.tila.kirjasto, str(r / "d3"), [],
                       tulos_repo=str(self.repo))             # vaatii yksityisen tilan
 
+    def test_tulosrepo_ei_saa_olla_agenttien_kansion_alueella(self):
+        # K7/16: eristettyjen agenttien peruskansio (agentit=) on kielletty kuten kirjasto ja data.
+        r = Path(self.tmp.name)
+        agentit = r / "agentit"
+        (agentit / "ali").mkdir(parents=True)
+        for paha in (agentit, agentit / "ali"):
+            with self.assertRaises(chat.ChatVirhe, msg=str(paha)):
+                chat.Tila(chat.tiivista_salasana("salasana-12345"), self.tila.kirjasto, str(r / "d4"), [],
+                          yks_data=str(r / "y4" / "chat"), tulos_repo=str(paha), kysy_yks=lambda *a: "ok", agentit=str(agentit))
+        t = chat.Tila(chat.tiivista_salasana("salasana-12345"), self.tila.kirjasto, str(r / "d5"), [],
+                      yks_data=str(r / "y5" / "chat"), tulos_repo=str(self.repo), kysy_yks=lambda *a: "ok", agentit=str(agentit))
+        self.assertEqual(t.tulos_repo, str(self.repo.resolve()))
+
     def test_symlinkki_tulos_ei_kelpaa(self):
         kid, t, v = self.paketti()
         self.hyvaksy_p(kid, t, "kyll\u00e4 " + self.hae(kid, t)["sha8"])

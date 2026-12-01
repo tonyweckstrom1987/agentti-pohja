@@ -430,6 +430,26 @@ def tarkista_todennus(kuvaus):
         raise PrVirhe("rivin 'Todennettu kaytossa:' arvo on tyhja tai '-' (koodiportti)")
 
 
+# K7/11: kutsuja (tai agentti) kirjoittaa usein etuliitteen itse, jolloin otsikoksi tuli "[yojono] [yojono] ...".
+ETULIITE = "[yojono] "
+ETULIITE_RE = re.compile(r"^(?:\s*\[yojono\]\s*)+", re.IGNORECASE)
+
+
+def pr_otsikko(otsikko):
+    """Siistitty otsikko, jossa etuliite "[yojono] " on tasan kerran (aiemmat etuliitteet poistetaan alusta)."""
+    puhdas = "".join(c for c in str(otsikko) if c >= " " and c != "\x7f").strip()
+    return ETULIITE + ETULIITE_RE.sub("", puhdas).strip()[:OTSIKKO_MAX]
+
+
+def kuvaus_varoitus(kuvaus):
+    """K7/18: varoitusteksti, jos kuvaus on yli KUVAUS_MAX merkkia (loppu katkeaa PR:sta ja todennusportista). Muuten ""."""
+    pituus = len(str(kuvaus))
+    if pituus <= KUVAUS_MAX:
+        return ""
+    return ("varoitus: kuvaus on %d merkkia, PR:iin menee vain %d ensimmaista; loppu (%d merkkia) katkeaa "
+            "eika sen Todennettu-rivia lasketa" % (pituus, KUVAUS_MAX, pituus - KUVAUS_MAX))
+
+
 PR_NUMERO_RE = re.compile(r"^https://github\.com/[^/]+/[^/]+/pull/([0-9]+)$")
 
 
@@ -468,7 +488,7 @@ def avaa_pr(repo, haara, botti, otsikko, kuvaus, tunnus, avaa=urllib.request.url
     Jos kuvauksen paivitys ei onnistu, paluuarvo kertoo sen (ei virhetta, koska haara on jo paivitetty).
     """
     runko = {
-        "title": "[yojono] " + "".join(c for c in str(otsikko) if c >= " " and c != "\x7f").strip()[:OTSIKKO_MAX],
+        "title": pr_otsikko(otsikko),
         "head": f"{botti}:{haara}",
         "base": pohja_haara(repo),
         "body": str(kuvaus)[:KUVAUS_MAX] + ALAKUULO,
@@ -524,6 +544,9 @@ def main(argv=None):
         if len(argv) == 6 and argv[0] == "pr":
             with open(argv[5], encoding="utf-8") as f:
                 kuvaus = f.read()
+            varoitus = kuvaus_varoitus(kuvaus)
+            if varoitus:
+                print("pr_kutsu: " + varoitus, file=sys.stderr)
             print(luo_pr(argv[1], argv[2], argv[3], argv[4], kuvaus))
             return 0
     except PrVirhe as e:

@@ -88,7 +88,8 @@ def tiedostomuutokset(klooni, pohja):
     for n in nimet:
         if not n:
             continue
-        patch = git(klooni, "diff", "--no-renames", pohja, "HEAD", "--", n.decode("utf-8", "surrogateescape"))
+        # --literal-pathspecs: nimi on kirjaimellinen polku, ei pathspec-kuvio ("*", "?", "[" eivat osu muihin tiedostoihin).
+        patch = git(klooni, "--literal-pathspecs", "diff", "--no-renames", pohja, "HEAD", "--", n.decode("utf-8", "surrogateescape"))
         tulos.append((n.decode("utf-8", "replace"), len(patch), patch))
     return tulos
 

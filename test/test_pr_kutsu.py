@@ -241,6 +241,19 @@ class PrTest(unittest.TestCase):
         self.assertFalse(saatu["body"]["maintainer_can_modify"])
         self.assertEqual(saatu["h"]["Authorization"], "Bearer " + TUNNUS)
 
+    def test_etuliite_tulee_tasan_kerran(self):
+        # K7/11: mainin historiassa oli otsikoita "[yojono] [yojono] ..." (pr_kutsu lisasi etuliitteen aina).
+        saatu = {}
+
+        def avaa(pyynto, timeout):
+            saatu.update(json.loads(pyynto.data.decode()))
+            return Vastaus({"html_url": "https://github.com/x/y/pull/1"})
+        for otsikko in ("aihe: muutos", "[yojono] aihe: muutos", "[yojono] [yojono] aihe: muutos", "  [YOJONO]aihe: muutos"):
+            with self.subTest(otsikko=otsikko):
+                pk.avaa_pr("agentti-pohja", "yo/koe", "b", otsikko, "k", TUNNUS, avaa=avaa)
+                self.assertEqual(saatu["title"], "[yojono] aihe: muutos")
+        self.assertEqual(pk.pr_otsikko("aihe [yojono] keskella"), "[yojono] aihe [yojono] keskella")
+
     def test_otsikko_ja_kuvaus_rajataan(self):
         saatu = {}
 
@@ -1022,6 +1035,23 @@ class MainTarkkaTest(unittest.TestCase):
             self.assertEqual(self.ajaa(["pr", "agentti-pohja", "/h", "yo/koe", "Otsikko", kuvaus]),
                              (0, "https://github.com/o/r/pull/9\n", ""))
         self.assertEqual(luo.call_args[0], ("agentti-pohja", "/h", "yo/koe", "Otsikko", "Kuvaus"))
+
+    def test_pitka_kuvaus_varoittaa_mainissa(self):
+        # K7/18: yli KUVAUS_MAX merkin kuvaus katkeaa hiljaa; main varoittaa stderriin ja jatkaa.
+        d = tempfile.mkdtemp()
+        kuvaus = os.path.join(d, "k.md")
+        for pituus, varoittaa in ((pk.KUVAUS_MAX, False), (pk.KUVAUS_MAX + 1, True)):
+            with self.subTest(pituus=pituus):
+                with open(kuvaus, "w", encoding="utf-8") as f:
+                    f.write("k" * pituus)
+                with mock.patch.object(pk, "luo_pr", return_value="https://github.com/o/r/pull/9"):
+                    koodi, ulos, virhe = self.ajaa(["pr", "agentti-pohja", "/h", "yo/koe", "O", kuvaus])
+                self.assertEqual((koodi, ulos), (0, "https://github.com/o/r/pull/9\n"))
+                if varoittaa:
+                    self.assertIn("pr_kutsu: varoitus: kuvaus on %d merkkia" % pituus, virhe)
+                    self.assertIn("loppu (1 merkkia) katkeaa", virhe)
+                else:
+                    self.assertEqual(virhe, "")
 
     def test_virheet(self):
         koodi, _, virhe = self.ajaa(["pr", "agentti-pohja", "/h", "yo/koe", "O", "/ei/ole/tiedostoa"])

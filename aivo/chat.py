@@ -1705,8 +1705,10 @@ class Tila:
         if tulos_repo:
             if not yks_data:
                 raise ChatVirhe("AIVO_TULOS_REPO vaatii yksityisen tilan")
+            # K7/16: myos eristettyjen agenttien peruskansio (AIVO_AGENTIT) on kielletty, koska agentit lukevat sita.
             self.tulos_repo = luovutuspaketti.tarkista_tulos_repo(
-                tulos_repo, (kirjasto, data, tiivistelmat, os.path.dirname(getattr(kalenteri_lahde, "valimuisti", "") or "") or None))
+                tulos_repo, (kirjasto, data, tiivistelmat, os.path.dirname(getattr(kalenteri_lahde, "valimuisti", "") or "") or None,
+                             self.agentit))
 
     def odottavat_ehdotustiedostot(self):
         """Odottavien ydinohje-ehdotusten tiedostonimet (viallinen ehdotus ohitetaan)."""

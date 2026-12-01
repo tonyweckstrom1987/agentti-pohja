@@ -4,6 +4,7 @@ import os
 import json
 import subprocess
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -272,6 +273,22 @@ class Tarkastus(unittest.TestCase):
                       "Ala ehdota tehtavaa, jossa lukee 'vasta klo X'.",
                       "Raportti on luettavissa vasta klo 9 jalkeen."):
             self.assertEqual(self.puutteet(KELVOLLINEN + lause), [], lause)
+
+    def test_passiivi_ilman_aikaa_ei_ole_kelloportti(self):
+        """K7/10: tehtava 27-14 hylattiin, koska taustassa oli suunnitelman ehto "vaihto tehd\u00e4\u00e4n vasta, kun ..."."""
+        for lause in ("Suunnitelman mukaan vaihto tehd\u00e4\u00e4n vasta, kun osumaprosentti on yli 90.",
+                      "Muutos ajetaan vasta tarkastuksen j\u00e4lkeen, ja se on kuvattu suunnitelmassa.",
+                      "Siirto tehdaan vasta kun Tony on hyvaksynyt sen."):
+            self.assertEqual(self.puutteet(KELVOLLINEN + lause), [], lause)
+
+    def test_passiivi_ajan_kanssa_on_kelloportti(self):
+        for lause in ("Ajo tehd\u00e4\u00e4n vasta klo 22.", "Testit ajetaan vasta huomenna.", "Tama ajetaan vasta 5.12.",
+                      "Siivous tehdaan vasta maanantaina.", "Paivitys ajetaan vasta y\u00f6ll\u00e4.", "Tehdaan vasta kello 7."):
+            self.assertTrue(any("kelloportti" in x for x in self.puutteet(KELVOLLINEN + lause)), lause)
+
+    def test_kasky_vasta_kun_on_yha_kelloportti(self):
+        for lause in ("Tee vasta, kun #500 on mainissa.", "Odota vasta huomiseen.", "Suorita vasta ajon jalkeen."):
+            self.assertTrue(any("kelloportti" in x for x in self.puutteet(KELVOLLINEN + lause)), lause)
 
     def test_kelloportti_lauseen_alussa_hylataan(self):
         for lause in ("Vasta klo 8 jalkeen.", "Tama on tarkea. Vasta klo 22."):
@@ -549,6 +566,10 @@ class Opit(Pohja):
         self.assertIn("KESKEN", k)
         # ohje ei saa neuvoa kielteista riviae, joka lapaisisi ajurin saannon
         self.assertNotIn("Todennettu k\u00e4yt\u00f6ss\u00e4: ei", k)
+        # K7/35b: sama rivi vaaditaan PR-kuvaukseen (pr_kutsu.tarkista_todennus), ja kehote kertoo sen PR-ohjeessa
+        pr_ohje = next(r for r in k.splitlines() if r.startswith("PR:n avaus:"))
+        self.assertIn("PR-kuvauksessa pit\u00e4\u00e4 olla oma rivi \"Todennettu k\u00e4yt\u00f6ss\u00e4: miten\"", pr_ohje)
+        self.assertIn("4 000", pr_ohje)
 
     def test_ajo_ei_committaa_opit_ilman_lupaa_ja_tulos_pysyy_puhtaana(self):
         self.lisaa_tehtava("2026-10-30-01-a.md")
@@ -1951,6 +1972,78 @@ class DocsKirjoitusTesti(unittest.TestCase):
             (ulos / "claude-jono" / "muistiot").mkdir(parents=True)
             (ulos / "claude-jono" / "muistiot" / "m.md").write_text("muistio", encoding="utf-8")
             self.assertEqual(ajuri.poimi_docs_ulos(kaista, repo, {}), [repo / "claude-jono/muistiot/m.md"])
+
+
+class RootAvausTesti(unittest.TestCase):
+    """K7/49.9 (tulos 2026-11-16-11): ajuri on root; agentin hallitsemaa polkua ei seurata symlinkkina eika FIFOna."""
+
+    def setUp(self):
+        import pwd as _pwd
+        self.kayttaja = _pwd.getpwuid(os.getuid()).pw_name
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.tmp = Path(self.d.name)
+        self.kohde = self.tmp / "etc-sudoers.d"
+        self.kohde.mkdir()
+        self.fchown = []
+        alkup = os.fchown
+
+        def kirjaa(fd, uid, gid):
+            self.fchown.append((os.fstat(fd).st_ino, uid, gid))
+            return alkup(fd, uid, gid)
+        p = mock.patch.object(ajuri.os, "fchown", kirjaa)
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(ajuri.shutil, "chown", side_effect=AssertionError("shutil.chown seuraa symlinkkia"))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_docs_ulos_symlinkki_poistetaan_eika_kohdetta_chownata(self):
+        kaista = self.tmp / "k2"
+        kaista.mkdir()
+        (kaista / ajuri.DOCS_ULOS).symlink_to(self.kohde)
+        (self.kohde / "ennallaan").write_text("x")
+        ulos = ajuri.valmistele_docs_ulos(kaista, {"CLAUDEJONO_KAYTTAJA": self.kayttaja})
+        self.assertFalse(ulos.is_symlink())
+        self.assertTrue(ulos.is_dir())
+        self.assertTrue((self.kohde / "ennallaan").exists())          # kohteen sisaltoa ei poistettu
+        self.assertEqual([i for i, _, _ in self.fchown], [ulos.stat().st_ino])
+        self.assertNotIn(self.kohde.stat().st_ino, [i for i, _, _ in self.fchown])
+
+    def test_docs_ulos_fifo_ei_jumita(self):
+        kaista = self.tmp / "k2"
+        kaista.mkdir()
+        os.mkfifo(kaista / ajuri.DOCS_ULOS)
+        ulos = ajuri.valmistele_docs_ulos(kaista, {"CLAUDEJONO_KAYTTAJA": self.kayttaja})
+        self.assertTrue(ulos.is_dir())
+
+    def test_kaistahakemiston_symlinkkia_ei_chownata(self):
+        (self.tmp / "tyo").mkdir()
+        (self.tmp / "tyo" / "k2").symlink_to(self.kohde)
+        ajuri.luo_kaistan_tyohak(self.tmp, 2, {"CLAUDEJONO_KAYTTAJA": self.kayttaja})
+        self.assertEqual(self.fchown, [])
+
+    def test_kaistahakemisto_annetaan_kayttajalle(self):
+        h = ajuri.luo_kaistan_tyohak(self.tmp, 2, {"CLAUDEJONO_KAYTTAJA": self.kayttaja})
+        self.assertEqual(self.fchown, [(h.stat().st_ino, os.getuid(), -1)])
+        self.assertEqual(ajuri.luo_kaistan_tyohak(self.tmp, 1, {"CLAUDEJONO_KAYTTAJA": self.kayttaja}), self.tmp / "tyo")
+        self.assertEqual(len(self.fchown), 1)                           # kaista 1 ei vaihda omistajaa
+
+    def test_tehtavan_kaista_ei_seuraa_linkkia_eika_jumiudu_fifoon(self):
+        oikea = self.tmp / "oikea.md"
+        oikea.write_text("Kaista: 2\n")
+        self.assertEqual(ajuri.tehtavan_kaista(oikea, 3), 2)
+        linkki = self.tmp / "linkki.md"
+        linkki.symlink_to(oikea)
+        self.assertIsNone(ajuri.tehtavan_kaista(linkki, 3))
+        fifo = self.tmp / "fifo.md"
+        os.mkfifo(fifo)
+        tulos = []
+        t = threading.Thread(target=lambda: tulos.append(ajuri.tehtavan_kaista(fifo, 3)), daemon=True)
+        t.start()
+        t.join(5)
+        self.assertFalse(t.is_alive(), "tehtavan_kaista jai FIFOon jumiin")
+        self.assertEqual(tulos, [None])
 
 
 class AikarajaTesti(unittest.TestCase):
