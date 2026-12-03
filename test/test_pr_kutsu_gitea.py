@@ -11,6 +11,8 @@ from unittest import mock
 
 from agentti import pr_kutsu as pk
 
+OIKEA_RUN = subprocess.run
+
 KUV = "Muutos.\n\nTodennettu kaytossa: testattu paikallisesti\n"
 GTUNNUS = "0123456789abcdef" * 2 + "01234567"          # 40 heksamerkkia (keksitty)
 REPO = "tyokalukirjasto"
@@ -75,6 +77,27 @@ class Pohja(unittest.TestCase):
             f.write(URL + "\n")
         self.env = {"YOJONO_GITEA_TUNNUS": self.tunnus, "YOJONO_PR_TILA": self.tila, "YOJONO_GITEA_OSOITE": self.osoite,
                     "YOJONO_BOT_TUNNUS": "/ei/ole/github.token"}   # GitHub-tunnusta ei tarvita Gitea-ketjussa
+        # Gitean palvelin paikallisena bare-repona: main alustettu README:lla ja LICENSElla (kuten Tony teki 3.12.).
+        self.palvelin = os.path.join(self.d.name, "gitea-palvelin")
+        self.gbare = os.path.join(self.palvelin, "tony", "tyokalukirjasto.git")
+        os.makedirs(self.gbare)
+        OIKEA_RUN(["git", "init", "-q", "--bare", "-b", "main", self.gbare], check=True)
+        with tempfile.TemporaryDirectory() as alku:
+            git(alku, "init", "-q", "-b", "main")
+            for nimi, sisalto in (("README.md", "gitea\n"), ("LICENSE", "MIT\n")):
+                with open(os.path.join(alku, nimi), "w") as f:
+                    f.write(sisalto)
+            git(alku, "add", "-A")
+            git(alku, "commit", "-q", "-m", "Initial commit")
+            git(alku, "push", "-q", self.gbare, "main")
+        self.gmain = OIKEA_RUN(["git", "-C", self.gbare, "rev-parse", "main"], capture_output=True, text=True,
+                               check=True).stdout.strip()
+
+    def ohjaa(self, cmd, **kw):
+        """Ajaa gitin oikeasti, mutta Gitean tailnet-osoite ohjataan paikalliseen bare-repoon."""
+        cmd = [("file://" + self.palvelin + c[len(URL):]) if isinstance(c, str) and c.startswith(URL + "/") else c
+               for c in cmd]
+        return OIKEA_RUN(cmd, **kw)
 
 
 class RepoRajatTest(Pohja):
@@ -142,7 +165,7 @@ class HaaraRajatTest(Pohja):
 
         def suorita(cmd, **kw):
             komennot.append(cmd)
-            return subprocess.run(cmd, **kw)
+            return self.ohjaa(cmd, **kw)
         for polku in ("agentti/pr_kutsu.py", "tools/automerge.py", ".env", "salaiset/api_key.txt",
                       ".gitea/workflows/ajo.yml", ".github/workflows/ajo.yaml", ".forgejo/workflows/x.yml", "a/.gitea/x.yml"):
             with tee_repo({polku: "x"}) as hak:
@@ -177,7 +200,7 @@ class TunnusTest(Pohja):
             komennot.append((cmd, kw.get("env") or {}))
             if "push" in cmd:
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
-            return subprocess.run(cmd, **kw)
+            return self.ohjaa(cmd, **kw)
 
         def avaa(pyynto, timeout):
             pyynnot.append(pyynto)
@@ -303,7 +326,7 @@ class KokoketjuTest(Pohja):
                 self.assertIn(URL + "/tony/tyokalukirjasto.git", cmd)
                 self.assertIn("refs/heads/yo/koe:refs/heads/yo/koe", cmd)
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
-            return subprocess.run(cmd, **kw)
+            return self.ohjaa(cmd, **kw)
 
         def avaa(pyynto, timeout):
             tapahtumat.append("pr")
@@ -334,7 +357,7 @@ class MainTest(Pohja):
             komennot.append(cmd)
             if "push" in cmd:
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
-            return oikea(cmd, **kw)
+            return self.ohjaa(cmd, **kw)
 
         def avaa(pyynto, timeout):
             pyynnot.append(pyynto.full_url)
@@ -362,6 +385,77 @@ class MainTest(Pohja):
             self.assertEqual(pk.main(["tarkista", REPO, hak, "yo/koe"]), 0)
         with tee_repo({".gitea/workflows/a.yml": "x"}) as hak, mock.patch("sys.stderr", new_callable=io.StringIO):
             self.assertEqual(pk.main(["tarkista", REPO, hak, "yo/koe"]), 1)
+
+
+class GiteaMainSovitusTest(Pohja):
+    """Tulos 2026-12-03-02: Gitean main alustettiin README:lla, jonon kirjasto on eri historiaa -> PR ei syntynyt."""
+
+    def bare(self, *args):
+        return OIKEA_RUN(["git", "-C", self.gbare, *args], capture_output=True, text=True)
+
+    def aja(self, hak, avaa=None):
+        avaa = avaa or (lambda pyynto, timeout: Vastaus({"html_url": PR_OSOITE}))
+        return pk.luo_gitea_pr(REPO, hak, "yo/koe", "o", KUV, env=self.env, suorita=self.ohjaa, avaa=avaa)
+
+    def test_erillinen_historia_sovitetaan_mainin_paalle(self):
+        with tee_repo({"README.md": "oma\n", "tyokalut/x/tyokalu.py": "print(1)\n"}) as hak:
+            self.assertEqual(self.aja(hak), PR_OSOITE)
+        self.assertEqual(self.bare("rev-parse", "yo/koe^").stdout.strip(), self.gmain)     # vanhempi = Gitean main
+        self.assertEqual(self.bare("merge-base", "main", "yo/koe").returncode, 0)
+        tiedostot = self.bare("ls-tree", "-r", "--name-only", "yo/koe").stdout.split()
+        self.assertEqual(sorted(tiedostot), ["LICENSE", "README.md", "tyokalut/x/tyokalu.py"])   # mainin LICENSE sailyy
+        self.assertEqual(self.bare("show", "yo/koe:README.md").stdout, "oma\n")                 # haaran versio voittaa
+        self.assertEqual(self.bare("show", "main:README.md").stdout, "gitea\n")                  # main ennallaan
+
+    def test_yhteinen_historia_pushataan_sellaisenaan(self):
+        with tempfile.TemporaryDirectory() as hak:
+            OIKEA_RUN(["git", "clone", "-q", self.gbare, hak], check=True)
+            git(hak, "checkout", "-q", "-b", "yo/koe")
+            with open(os.path.join(hak, "a.py"), "w") as f:
+                f.write("x")
+            git(hak, "add", "-A")
+            git(hak, "commit", "-q", "-m", "muutos")
+            karki = git(hak, "rev-parse", "HEAD").stdout.strip()
+            self.aja(hak)
+        self.assertEqual(self.bare("rev-parse", "yo/koe").stdout.strip(), karki)
+
+    def test_sovitus_ei_ohita_polkurajoja(self):
+        with tee_repo({".gitea/workflows/a.yml": "x"}) as hak:
+            with self.assertRaises(pk.PrVirhe):
+                self.aja(hak, avaa=lambda *a, **k: self.fail("verkkoa ei saa kayttaa"))
+        self.assertNotIn("yo/koe", self.bare("branch", "--list").stdout)
+        self.assertFalse(os.path.exists(self.tila))
+
+    def test_haara_jossa_ei_muutoksia_mainiin_hylataan(self):
+        with tempfile.TemporaryDirectory() as hak:
+            OIKEA_RUN(["git", "clone", "-q", self.gbare, hak], check=True)
+            git(hak, "checkout", "-q", "-b", "yo/koe")
+            with self.assertRaises(pk.PrVirhe) as cm:
+                self.aja(hak, avaa=lambda *a, **k: self.fail("verkkoa ei saa kayttaa"))
+        self.assertIn("ei ole muutoksia", str(cm.exception))
+        self.assertFalse(os.path.exists(self.tila))
+
+    def test_alustamaton_gitea_ei_kuluta_rajaa(self):
+        OIKEA_RUN(["git", "-C", self.gbare, "update-ref", "-d", "refs/heads/main"], check=True)
+        with tee_repo({"a.py": "x"}) as hak:
+            with self.assertRaises(pk.PrVirhe) as cm:
+                self.aja(hak, avaa=lambda *a, **k: self.fail("verkkoa ei saa kayttaa"))
+        self.assertIn("mainin haku", str(cm.exception))
+        self.assertFalse(os.path.exists(self.tila))
+
+    def test_tunnus_ei_nay_haun_komentorivilla(self):
+        komennot = []
+
+        def suorita(cmd, **kw):
+            komennot.append((cmd, kw.get("env") or {}))
+            return self.ohjaa(cmd, **kw)
+        with tee_repo({"a.py": "x"}) as hak:
+            pk.luo_gitea_pr(REPO, hak, "yo/koe", "o", KUV, env=self.env, suorita=suorita,
+                            avaa=lambda pyynto, timeout: Vastaus({"html_url": PR_OSOITE}))
+        self.assertTrue(any("fetch" in c for c, _ in komennot))
+        for cmd, ymp in komennot:
+            self.assertNotIn(GTUNNUS, " ".join(cmd))
+            self.assertFalse(any(GTUNNUS in str(v) for v in ymp.values()))
 
 
 if __name__ == "__main__":

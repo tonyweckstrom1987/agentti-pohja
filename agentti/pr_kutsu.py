@@ -23,7 +23,8 @@ Ymparisto: YOJONO_BOT_KAYTTAJA (oletus agenttifirma-bot), YOJONO_BOT_TUNNUS, YOJ
 
 Gitea (A1175, A1191): REPO `tyokalukirjasto` kulkee aina Gitean kautta (GITEA_REPOT), ei koskaan GitHubiin. Botti on repon
 yhteistyokumppani (ei forkkia): push suoraan samaan repoon vain haaraan `yo/<nimi>` (ei mainia, ei force), PR kutsulla
-POST /api/v1/repos/{omistaja}/{repo}/pulls. Omistaja ja repo ovat kovakoodattuja (GITEA_OMISTAJA, GITEA_REPOT). Osoite luetaan
+POST /api/v1/repos/{omistaja}/{repo}/pulls. Ennen pushia haetaan Gitean main (sovita_gitea_mainiin); jos haaralla ei ole
+sen kanssa yhteista historiaa, haaran tiedostot kopioidaan yhdeksi commitiksi mainin paalle. Omistaja ja repo ovat kovakoodattuja (GITEA_OMISTAJA, GITEA_REPOT). Osoite luetaan
 tiedostosta (oletus /etc/claudejono-pr/gitea-osoite; vain https:// + tailnet-nimi kelpaa, ei IP:ta, ei julkista nimea).
 Tunnus luetaan tiedostosta (oletus /etc/claudejono-pr/gitea.token, prbotti 0400), ei koskaan argumenttina, URL:ssa tai tulosteessa.
 Sama paivaraja kuin GitHub-PR:issa. Mainin suojaus Giteassa (yhdistaa vain Tony) on varsinainen raja.
@@ -592,13 +593,67 @@ def tarkista_gitea(repo, hakemisto, haara, suorita=subprocess.run):
     return _tarkista_paikallinen(repo, hakemisto, haara, GITEA_POHJA, suorita)
 
 
+GITEA_MAIN_REF = "refs/remotes/gitea/main"
+
+
+def _gitea_kohde(url, repo):
+    return "%s/%s/%s.git" % (url, GITEA_OMISTAJA, repo)
+
+
+def sovita_gitea_mainiin(url, hakemisto, repo, haara, botti, tunnuspolku, suorita=subprocess.run):
+    """Hakee Gitean mainin (GITEA_MAIN_REF) ja varmistaa, etta haaralla on sen kanssa yhteinen historia.
+
+    Tausta (tulos 2026-12-03-02): Tony alusti Gitean repon README:lla, mutta jono rakensi kirjaston omaan historiaansa. Ilman
+    yhteista committia Gitea ei voi muodostaa PR:aa, eika jonolla ole lukuoikeutta mainiin (tunnus on vain prbotilla).
+    Jos yhteista historiaa ei ole, haaran kaikki tiedostot kopioidaan yhdeksi commitiksi Gitean mainin paalle (lisaa ja
+    korvaa, ei poista). Muussa tapauksessa haaraa ei muuteta. Hakemisto on claudejono-pr:n oma tilapainen repo.
+    Palauttaa "ennallaan" tai "sovitettu"."""
+    if not sallittu_gitea_repo(repo) or not HAARA_RE.match(haara):
+        raise PrVirhe("Gitea-sovitus: repo tai haara ei kelpaa")
+    with tempfile.TemporaryDirectory() as tmp:
+        ymp = _git_ymparisto(tmp, botti, tunnuspolku)
+        r = suorita(["git", "-C", hakemisto, "-c", "credential.helper=", "-c", "core.hooksPath=/dev/null", "fetch", "-q",
+                     "--no-tags", _gitea_kohde(url, repo), "+refs/heads/%s:%s" % (GITEA_POHJA, GITEA_MAIN_REF)],
+                    capture_output=True, text=True, timeout=180, check=False, env=ymp)
+    if r.returncode != 0:
+        loppu = ((r.stderr or "") + (r.stdout or "")).strip()[-300:]
+        raise PrVirhe("Gitean mainin haku epaonnistui (onko repo alustettu ja tunnus voimassa?): " + loppu)
+    if _git(hakemisto, "merge-base", GITEA_MAIN_REF, "refs/heads/" + haara, suorita=suorita)[0] == 0:
+        return "ennallaan"
+    koodi, vanha, _ = _git(hakemisto, "rev-parse", "--verify", "refs/heads/" + haara, suorita=suorita)
+    if koodi != 0:
+        raise PrVirhe("haaraa ei ole paikallisesti: " + haara)
+    koodi, puu, _ = _git(hakemisto, "ls-tree", "-r", "-z", "--full-tree", "refs/heads/" + haara, suorita=suorita)
+    if koodi != 0:
+        raise PrVirhe("haaran tiedostolistaa ei saatu")
+    with tempfile.TemporaryDirectory() as tmp:
+        ymp = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        ymp.update({"GIT_INDEX_FILE": os.path.join(tmp, "index"), "GIT_AUTHOR_NAME": botti, "GIT_COMMITTER_NAME": botti,
+                    "GIT_AUTHOR_EMAIL": botti + "@tyokalukirjasto.invalid",
+                    "GIT_COMMITTER_EMAIL": botti + "@tyokalukirjasto.invalid"})
+
+        def aja(*args, syote=None):
+            t = suorita(["git", "-C", hakemisto, "-c", "core.hooksPath=/dev/null", *args], capture_output=True, text=True,
+                        timeout=60, check=False, env=ymp, input=syote)
+            if t.returncode != 0:
+                raise PrVirhe("Gitea-sovitus epaonnistui (git %s)" % args[0])
+            return (t.stdout or "").strip()
+        aja("read-tree", GITEA_MAIN_REF)
+        aja("update-index", "-z", "--index-info", syote=puu.rstrip("\0") + "\0")
+        uusi_puu = aja("write-tree")
+        viesti = "%s\n\nSovitettu Gitean mainin paalle (ei yhteista historiaa); alkuperainen karki %s.\n" % (haara, vanha[:12])
+        uusi = aja("commit-tree", uusi_puu, "-p", GITEA_MAIN_REF, "-m", viesti)
+        aja("update-ref", "refs/heads/" + haara, uusi, vanha)
+    return "sovitettu"
+
+
 def pushaa_gitea(url, hakemisto, repo, haara, botti, tunnuspolku, suorita=subprocess.run):
     """Pushaa haaran yo/<nimi> suoraan Gitean repoon (ei force, ei mainia). Tunnus kulkee vain askpass-skriptin kautta."""
     if not sallittu_gitea_repo(repo) or not HAARA_RE.match(haara):
         raise PrVirhe("Gitea-push: repo tai haara ei kelpaa")
     with tempfile.TemporaryDirectory() as tmp:
         ymp = _git_ymparisto(tmp, botti, tunnuspolku)
-        kohde = "%s/%s/%s.git" % (url, GITEA_OMISTAJA, repo)
+        kohde = _gitea_kohde(url, repo)
         refspec = "refs/heads/%s:refs/heads/%s" % (haara, haara)
         r = suorita(["git", "-C", hakemisto, "-c", "credential.helper=", "-c", "core.hooksPath=/dev/null",
                      "push", kohde, refspec], capture_output=True, text=True, timeout=180, check=False, env=ymp)
@@ -682,10 +737,18 @@ def luo_gitea_pr(repo, hakemisto, haara, otsikko, kuvaus, env=None, suorita=None
     avaa = avaa or urllib.request.urlopen
     tarkista_todennus(kuvaus)
     botti = botti_kayttaja(env)
-    tarkista_gitea(repo, hakemisto, haara, suorita=suorita)
+    if not sallittu_gitea_repo(repo):
+        raise PrVirhe("Gitea-repo ei ole sallittu: " + str(repo))
+    if not isinstance(haara, str) or not HAARA_RE.match(haara):
+        raise PrVirhe("haaran pitaa olla muotoa yo/<nimi> (pienet kirjaimet, numerot, . _ -)")
+    if not os.path.isdir(os.path.join(hakemisto, ".git")):
+        raise PrVirhe("hakemisto ei ole git-repo")
     url = lue_gitea_osoite(polut.get("YOJONO_GITEA_OSOITE", OLETUS_GITEA_OSOITE))
     tunnuspolku = polut.get("YOJONO_GITEA_TUNNUS", OLETUS_GITEA_TUNNUS)
     tunnus = lue_gitea_tunnus(tunnuspolku)                 # puuttuva/virheellinen osoite tai tunnus ei kuluta paivarajaa
+    # Erotus ja polkurajat lasketaan Gitean oikeaa mainia vasten (ei paikallista mainia, joka voi olla eri historiaa).
+    sovita_gitea_mainiin(url, hakemisto, repo, haara, botti, tunnuspolku, suorita=suorita)
+    _tarkista_paikallinen(repo, hakemisto, haara, GITEA_MAIN_REF, suorita)
     if not varaa_paikka(env.get("YOJONO_PR_TILA", OLETUS_TILA)):
         raise PrVirhe("paivaraja %d PR-yritysta taynna" % RAJA_PAIVASSA)
     pushaa_gitea(url, hakemisto, repo, haara, botti, tunnuspolku, suorita=suorita)

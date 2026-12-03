@@ -1,0 +1,1 @@
+agentti: Gitea-PR hakee ennen pushia Gitean mainin ja laskee erotuksen ja polkurajat sitä vasten; jos jonon haaralla ei ole yhteistä historiaa mainin kanssa (main alustettu README:llä, tulos 2026-12-03-02), haaran tiedostot kopioidaan yhdeksi commitiksi mainin päälle. Ei uusia oikeuksia: haku tehdään prbotin olemassa olevalla tunnuksella.
