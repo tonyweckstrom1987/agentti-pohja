@@ -784,6 +784,72 @@ class Itsesuunnittelu(Pohja):
         ajuri.suunnittele(self.repo, self.tmp, {}, self.malli('{"tehtavat": [], "tonylle": ""}', kutsut), nyt=self.nyt())
         self.assertEqual(len(kutsut), 1)
 
+    # 3.12.2026: 30 min perustauolla tyhja jono suunnitteli koko yon ja lisasi tonylle.md:hen 12 lahes samaa kohtaa.
+    def test_perakkaiset_tyhjat_kierrokset_kasvattavat_taukoa(self):
+        from datetime import timedelta
+        kutsut = []
+        tyhja = self.malli('{"tehtavat": [], "tonylle": "Sama kohta"}', kutsut)
+        env = {"CLAUDEJONO_SUUNNITTELU_TAUKO_S": "1800"}
+        t = self.nyt()
+        ajuri.suunnittele(self.repo, self.tmp, env, tyhja, nyt=t)                       # 1. tyhja -> tauko 30 min
+        t += timedelta(minutes=31)
+        ajuri.suunnittele(self.repo, self.tmp, env, tyhja, nyt=t)                       # 2. tyhja -> tauko 1 h
+        self.assertIn("tauolla", ajuri.suunnittele(self.repo, self.tmp, env, tyhja, nyt=t + timedelta(minutes=59)))
+        t += timedelta(minutes=61)
+        ajuri.suunnittele(self.repo, self.tmp, env, tyhja, nyt=t)                       # 3. tyhja -> tauko 2 h
+        self.assertIn("tauolla", ajuri.suunnittele(self.repo, self.tmp, env, tyhja, nyt=t + timedelta(minutes=119)))
+        self.assertEqual(len(kutsut), 3)
+        self.assertEqual((self.repo / ajuri.JONO / ajuri.TONYLLE).read_text().count("Sama kohta"), 3)
+        ajuri.suunnittele(self.repo, self.tmp, env, tyhja, nyt=t + timedelta(minutes=121))
+        self.assertEqual(len(kutsut), 4)
+
+    def test_tauon_kesto_tuplaantuu_kattoon_asti(self):
+        self.assertEqual([ajuri.tauon_kesto(1800, n, 8 * 3600) for n in (1, 2, 3, 4, 5, 6, 50)],
+                         [1800, 3600, 7200, 14400, 28800, 28800, 28800])
+        self.assertEqual(ajuri.tauon_kesto(3 * 3600, 3, 8 * 3600), 8 * 3600)
+        self.assertEqual(ajuri.tauon_kesto(10 * 3600, 2, 8 * 3600), 10 * 3600)   # katto ei lyhenna perustaukoa
+        self.assertEqual(ajuri.tauon_kesto(0, 9), 0)                               # tauko pois paalta pysyy pois
+
+    def test_uusi_tulos_palauttaa_perustauon(self):
+        from datetime import timedelta
+        kutsut = []
+        tyhja = self.malli('{"tehtavat": [], "tonylle": ""}', kutsut)
+        env = {"CLAUDEJONO_SUUNNITTELU_TAUKO_S": "1800"}
+        t = self.nyt()
+        for _ in range(3):                                                              # laskuri 3 -> tauko 2 h
+            ajuri.suunnittele(self.repo, self.tmp, env, tyhja, nyt=t)
+            t += timedelta(hours=3)
+        (self.repo / ajuri.JONO / "tulokset").mkdir(parents=True, exist_ok=True)
+        (self.repo / ajuri.JONO / "tulokset" / "2026-10-30-01-a.md").write_text("ok")
+        ajuri.suunnittele(self.repo, self.tmp, env, tyhja, nyt=t)                       # uusi tulos: ajetaan heti, laskuri 1
+        self.assertEqual(len(kutsut), 4)
+        ajuri.suunnittele(self.repo, self.tmp, env, tyhja, nyt=t + timedelta(minutes=31))
+        self.assertEqual(len(kutsut), 5)
+
+    def test_tehtavia_tuottanut_kierros_nollaa_laskurin(self):
+        from datetime import timedelta
+        env = {"CLAUDEJONO_SUUNNITTELU_TAUKO_S": "1800"}
+        t = self.nyt()
+        for _ in range(3):
+            ajuri.suunnittele(self.repo, self.tmp, env, self.malli('{"tehtavat": [], "tonylle": ""}'), nyt=t)
+            t += timedelta(hours=3)
+        tuottava = json.dumps({"tehtavat": [{"nimi": "a", "sisalto": "# A\nTavoite: yllapito"}], "tonylle": ""})
+        ajuri.suunnittele(self.repo, self.tmp, env, self.malli(tuottava), nyt=t)
+        self.assertEqual(json.loads((self.tmp / ajuri.SUUNNITTELU_TILA).read_text())["tyhjia_perakkain"], 0)
+
+    def test_vanha_tilatiedosto_ilman_laskuria_kayttaa_perustaukoa(self):
+        from datetime import timedelta
+        (self.tmp / ajuri.SUUNNITTELU_TILA).write_text(
+            json.dumps({"aika": self.nyt().timestamp(), "tehtavia": 0, "tuloksia": 0}))
+        env = {"CLAUDEJONO_SUUNNITTELU_TAUKO_S": "1800"}
+        self.assertTrue(ajuri.suunnittelu_tauolla(self.tmp, self.repo, self.nyt() + timedelta(minutes=29), 1800))
+        self.assertFalse(ajuri.suunnittelu_tauolla(self.tmp, self.repo, self.nyt() + timedelta(minutes=31), 1800))
+        kutsut = []
+        ajuri.suunnittele(self.repo, self.tmp, env, self.malli('{"tehtavat": [], "tonylle": ""}', kutsut),
+                          nyt=self.nyt() + timedelta(minutes=31))
+        self.assertEqual(len(kutsut), 1)
+        self.assertEqual(json.loads((self.tmp / ajuri.SUUNNITTELU_TILA).read_text())["tyhjia_perakkain"], 2)
+
 
 class JononEnimmaiskoko(Itsesuunnittelu):
     def tayta(self, n):

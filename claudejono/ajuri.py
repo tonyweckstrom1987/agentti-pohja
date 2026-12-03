@@ -40,6 +40,11 @@ TULOS_MAX_TAVUA = 60000
 # Tyhja suunnittelukierros (0 tehtavaa) toistui 1.11. noin 10 min valein ja lisasi tonylle.md:hen lahes saman kohdan
 # kymmenia kertoja. Tauko: tyhjan kierroksen jalkeen uutta suunnittelua ei ajeta ennen kuin tauko on kulunut tai uusi tulos on tullut.
 SUUNNITTELU_TAUKO_S = 3 * 3600
+# Perakkaiset tyhjat kierrokset kasvattavat taukoa (3.12.2026): CT115:n drop-in asettaa tauoksi 30 min, ja kun jono saa
+# jaada tyhjaksi (A1159), suunnittelu ajoi 2.-3.12. yon yli joka 30 min ja lisasi tonylle.md:hen 12 lahes samaa kohtaa
+# (vastoin A1162:ta) ja kulutti Opus-kutsun joka kerta. Tauko tuplaantuu jokaisesta perakkaisesta tyhjasta kierroksesta
+# (30 min, 1 h, 2 h, 4 h, 8 h) tahan ylarajaan asti. Tehtavia tuottanut kierros tai uusi tulos palauttaa perustauon.
+SUUNNITTELU_TAUKO_MAX_S = 8 * 3600
 SUUNNITTELU_TILA = "suunnittelu-tila.json"
 # Hylatty PR jai 4.11. makaamaan, koska mikaan ei vienyt hylkaysta jonoon: suunnittelu saa ne tarkastajan lokista.
 TARKASTUSLOKI = "tarkastukset.jsonl"
@@ -1242,20 +1247,45 @@ def tulosten_maara(repo):
     return sum(1 for _ in hak.glob("*.md")) if hak.is_dir() else 0
 
 
-def suunnittelu_tauolla(tyohak, repo, nyt, tauko_s):
-    """True, jos edellinen suunnittelu ei tuottanut tehtavia, tauko ei ole kulunut eika uusia tuloksia ole tullut."""
+def _lue_suunnittelu_tila(tyohak):
     try:
         d = json.loads((Path(tyohak) / SUUNNITTELU_TILA).read_text(encoding="utf-8"))
-        aika, tehtavia, tuloksia = float(d["aika"]), int(d["tehtavia"]), int(d["tuloksia"])
-    except (OSError, ValueError, KeyError, TypeError):
+        return float(d["aika"]), int(d["tehtavia"]), int(d["tuloksia"]), max(1, int(d.get("tyhjia_perakkain", 1)))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        return None
+
+
+def tauon_kesto(tauko_s, tyhjia_perakkain, max_s=SUUNNITTELU_TAUKO_MAX_S):
+    """Perustauko tuplattuna jokaisesta perakkaisesta tyhjasta kierroksesta ensimmaisen jalkeen; katto max(tauko_s, max_s)."""
+    if tauko_s <= 0:
+        return 0
+    katto = max(tauko_s, max_s)
+    n = max(1, int(tyhjia_perakkain))
+    return katto if n > 16 else min(katto, tauko_s * 2 ** (n - 1))
+
+
+def suunnittelu_tauolla(tyohak, repo, nyt, tauko_s, max_s=SUUNNITTELU_TAUKO_MAX_S):
+    """True, jos edellinen suunnittelu ei tuottanut tehtavia, tauko ei ole kulunut eika uusia tuloksia ole tullut.
+    Tauko kasvaa perakkaisista tyhjista kierroksista (tauon_kesto)."""
+    d = _lue_suunnittelu_tila(tyohak)
+    if d is None:
         return False
-    return tehtavia == 0 and 0 <= nyt.timestamp() - aika < tauko_s and tuloksia == tulosten_maara(repo)
+    aika, tehtavia, tuloksia, perakkain = d
+    return (tehtavia == 0 and 0 <= nyt.timestamp() - aika < tauon_kesto(tauko_s, perakkain, max_s)
+            and tuloksia == tulosten_maara(repo))
 
 
 def kirjaa_suunnittelu(tyohak, repo, nyt, tehtavia):
+    tuloksia = tulosten_maara(repo)
+    perakkain = 0
+    if tehtavia == 0:
+        d = _lue_suunnittelu_tila(tyohak)
+        # Laskuri jatkuu vain, jos edellinenkin kierros oli tyhja eika uusia tuloksia ole tullut valissa.
+        perakkain = d[3] + 1 if d is not None and d[1] == 0 and d[2] == tuloksia else 1
     try:
         (Path(tyohak) / SUUNNITTELU_TILA).write_text(
-            json.dumps({"aika": nyt.timestamp(), "tehtavia": tehtavia, "tuloksia": tulosten_maara(repo)}), encoding="utf-8")
+            json.dumps({"aika": nyt.timestamp(), "tehtavia": tehtavia, "tuloksia": tuloksia,
+                        "tyhjia_perakkain": perakkain}), encoding="utf-8")
     except OSError:
         pass
 
@@ -1441,7 +1471,8 @@ def suunnittele(repo, tyohak, env, suorita, laheta=None, nyt=None, kaista=1, hae
     tilaa = min(AUTO_PER_AJO, AUTO_MAX_PAIVA - auto_tanaan(repo, pvm), JONO_MAX_AVOIMIA - avoimia)
     if tilaa <= 0:
         return "jono tyhja (itsesuunnittelun paivaraja taynna)"
-    if suunnittelu_tauolla(tyohak, repo, nyt, int(env.get("CLAUDEJONO_SUUNNITTELU_TAUKO_S", SUUNNITTELU_TAUKO_S))):
+    if suunnittelu_tauolla(tyohak, repo, nyt, int(env.get("CLAUDEJONO_SUUNNITTELU_TAUKO_S", SUUNNITTELU_TAUKO_S)),
+                           int(env.get("CLAUDEJONO_SUUNNITTELU_TAUKO_MAX_S", SUUNNITTELU_TAUKO_MAX_S))):
         return "jono tyhja (suunnittelu tauolla: edellinen kierros ei tuottanut tehtavia eika uusia tuloksia ole)"
     # Laatu ennen maaraa (A1068): kierroksen raja tulee AUTO_PER_AJO- ja paivarajan paalle, ei niiden tilalle.
     kierros = min(tilaa, silmukka.KIERROS_MAX_UUDET)

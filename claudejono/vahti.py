@@ -89,7 +89,8 @@ def tauon_syy(tila, repo, tyohak, env, nyt_s, ajastin_aktiivinen=None):
         if ajuri.avoimet_tehtavat(repo, tila, nyt_s) == 0:
             nyt = datetime.fromtimestamp(nyt_s).astimezone()
             tauko_s = int(env.get("CLAUDEJONO_SUUNNITTELU_TAUKO_S", ajuri.SUUNNITTELU_TAUKO_S))
-            if env.get("CLAUDEJONO_ITSESUUNNITTELU", "1") != "1" or ajuri.suunnittelu_tauolla(tyohak, repo, nyt, tauko_s):
+            if env.get("CLAUDEJONO_ITSESUUNNITTELU", "1") != "1" or ajuri.suunnittelu_tauolla(
+                    tyohak, repo, nyt, tauko_s, int(env.get("CLAUDEJONO_SUUNNITTELU_TAUKO_MAX_S", ajuri.SUUNNITTELU_TAUKO_MAX_S))):
                 return "jono tyhja"
     except Exception as virhe:
         print(f"vahti: jonon luku epaonnistui: {type(virhe).__name__}", file=sys.stderr)

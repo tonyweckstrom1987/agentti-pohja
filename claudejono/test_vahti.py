@@ -104,6 +104,14 @@ class Tarkistus(Pohja):
             json.dumps({"aika": NYT - 3600, "tehtavia": 0, "tuloksia": 0}), encoding="utf-8")
         self.assertEqual(self.aja()[0]["tila"], "tauolla")
 
+    def test_kasvanut_suunnittelutauko_on_tauko(self):
+        # 4. perakkainen tyhja kierros: perustauko 30 min -> 4 h; vahti ei saa halyttaa 3 h kohdalla
+        self.loki((3 * 3600, "suunnittelu", True))
+        self.env = {"CLAUDEJONO_SUUNNITTELU_TAUKO_S": "1800"}
+        (self.tyohak / ajuri.SUUNNITTELU_TILA).write_text(
+            json.dumps({"aika": NYT - 3 * 3600, "tehtavia": 0, "tuloksia": 0, "tyhjia_perakkain": 4}), encoding="utf-8")
+        self.assertEqual(self.aja()[0]["tila"], "tauolla")
+
     def test_tyhja_jono_ilman_suunnittelutaukoa_on_pysahtynyt(self):
         # itsesuunnittelun pitaisi ajaa; ei ole ajanut 9 h
         self.loki((9 * 3600, "suunnittelu", True))
