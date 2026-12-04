@@ -233,3 +233,30 @@ Peruutus: `systemctl disable --now claude-tarkastaja.timer`. Ilman tarkastajaa m
 
 ## Tehtävän tarkastus ennen ajoa
 Ajuri tarkistaa tehtävätiedoston ennen mallin kutsua (`tarkista_tehtava`). Vaaditaan rivit `Hyöty:`, `Valmis kun`, `Pisteet:` (hyöty, varmuus, vaiva) tai `Mittari:` sekä 2.11.2026 alkaen `Todennus:`. Kelloportti (`vasta klo`, `aja vasta`) hylätään. Passiivi (`ajetaan vasta`, `tehdään vasta`) on kelloportti vain, kun sanaa vasta seuraa aika (esim. `klo`, numero, `huomenna`, viikonpäivä). Suunnitelman ehto, kuten ”vaihto tehdään vasta, kun …”, ei siis hylkää tehtävää. Hylätty tehtävä saa tiedoston `tulokset/<nimi>.md` tilalla `HYLATTY` ja syiden luettelolla. Mallia ei kutsuta, ja ajuri jatkaa seuraavaan tehtävään.
+
+## Tilauskaista (työkalutilaus, osa 2; Tonyn päätökset A1199–A1202)
+
+Tilauskaista tekee Tonyn kuittaamasta Gitean `Tilaus:`-issuesta paikallisen tehtävän ja PR:n repoon `tyokalukirjasto`. Se on erillään jonosta, jotta tilaus ei vuoda docs-repoon, GitHubiin eikä Telegramiin. Koodi: `claudejono/tilauskaista.py`, kehote `claudejono/tilaus-kehote.md`.
+
+- **Poiminta** (`claude-tilaus-poiminta.timer`, tunneittain, root): lukee avoimet issuet erillisellä issue-lukutunnuksella `/etc/claude-tilaus/gitea-issue.token` (root 0400). Issue kelpaa vain, jos tekijä on `aivo-tilaaja`, otsikko on `Tilaus: <nimi>` ja tilaus-sha täsmää. Sama lomaketarkistin kuin osassa 1 (`aivo.tyokalutilaus`) ajetaan uudelleen. Tehtävä kirjoitetaan kansioon `/var/lib/claude-tilaus/tehtavat/` nimellä `<pvm>-01-tilaus-<issue#>.md`. Tila-tiedosto estää kaksoispoiminnan. Avoimia tilauksia on enintään 2. Hylätty issue kirjataan eikä sitä poimita uudelleen: korjattu tilaus tulee uutena issuena.
+- **Ajo** (`claude-tilaus.timer`, root): ajaa Clauden käyttäjänä `claudetilaus` hakemistossa `/opt/agentscope/tilaus` (omistaja `claudetilaus`, ryhmä `prbotti`, 0750). Kehote kulkee stdinissä. Hakemisto on rootin `/opt/agentscope`:n alla, jotta jonon käyttäjä ei voi vaihtaa sitä. Ajo lainaa vapaan jonokaistan lukon (ei Aivo-kaistaa 4) ja noudattaa samaa Claude-estoa kuin jono. Tulos jää vain kansioon `/var/lib/claude-tilaus/tulokset/`. Kulukirjaan menee rivi neutraalilla nimellä.
+- **PR:** haara `yo/tilaus-<issue#>`, kuvauksen ensimmäinen rivi `Closes #<issue#>`, joten Gitea sulkee issuen, kun Tony yhdistää PR:n.
+- **Suojakaide (Tonyn erillinen muutos, ennen käyttöönottoa):** `claudejono-pr` sallii käyttäjälle `claudetilaus` vain repon `tyokalukirjasto`, haaran `yo/tilaus-<N>` ja hakemiston `/opt/agentscope/tilaus`, eikä muut käyttäjät saa tilaushaaraa eivätkä tilauskaistan polkuja. Lisäksi `pr_kutsu` pakottaa rivin `Closes #N` ja neutraloi muut sulkevat viittaukset. Agentti ei saa muuttaa näitä tiedostoja itse, joten ehdotus on docs-repossa (`claude-jono/suunnitelmat/tilauskaista-suojakaide.md`). Ilman muutosta PR-työkalu hylkää tilauskaistan hakemiston, eli tilaus ei etene PR:ksi asti. Sudoers-riviä ei saa asentaa ennen suojakaidetta.
+- **Aamukatsaus:** vain rivi `tilauksia rakenteilla: N, PR #…`, ei työkalun nimeä.
+
+Asennus (Tony, rootina; ei automaattista asennusta):
+
+```
+useradd --system --create-home --home-dir /var/lib/claudetilaus --shell /usr/sbin/nologin claudetilaus
+install -d -o root -g root -m 0700 /var/lib/claude-tilaus /etc/claude-tilaus
+install -d -o claudetilaus -g prbotti -m 0750 /opt/agentscope/tilaus
+# Gitea: uusi tunnus, oikeus issue: Read (muut No Access). Kirjoita se itse tiedostoon, älä komentoriville:
+#   /etc/claude-tilaus/gitea-issue.token (root:root 0400)
+# Claude-kirjautuminen käyttäjälle claudetilaus (runuser -u claudetilaus -- claude) ja asennus polkuun /var/lib/claudetilaus/.local/bin/claude
+# Vasta suojakaidemuutoksen jälkeen (sudoers-ehdotus on samassa suunnitelmassa):
+#   /etc/sudoers.d/claudetilaus (root:root 0440): claudetilaus ALL=(prbotti) NOPASSWD: /usr/local/sbin/claudejono-pr ; visudo -cf
+for y in claude-tilaus-poiminta.service claude-tilaus-poiminta.timer claude-tilaus.service claude-tilaus.timer; do
+  cp claudejono/systemd/$y.mall /etc/systemd/system/$y; done
+systemctl daemon-reload && systemctl start claude-tilaus-poiminta.service && journalctl -u claude-tilaus-poiminta -n 5 --no-pager
+systemctl enable --now claude-tilaus-poiminta.timer claude-tilaus.timer
+```

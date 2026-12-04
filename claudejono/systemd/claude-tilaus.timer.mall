@@ -1,0 +1,10 @@
+# Mallitiedosto: ei asenna mitaan. Ajo 30 min valein; ilman tehtavaa ajo paattyy heti ("ei tilauksia").
+[Unit]
+Description=Tilauskaista: ajo 30 min valein
+
+[Timer]
+OnCalendar=*:15,45
+Persistent=true
+
+[Install]
+WantedBy=timers.target
