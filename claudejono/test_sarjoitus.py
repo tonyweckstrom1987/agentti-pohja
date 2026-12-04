@@ -126,6 +126,29 @@ class Saannot(unittest.TestCase):
         self.assertIn("mcp-model-router#9", syy)
 
 
+    def test_kohderepo_rivi_rajaa_kohteen(self):
+        # Vika 4.12.2026 (tehtava 2026-12-04-01): routerin maininta taustana + routerin 5/5 PR:aa -> ODOTTAA 3,5 h.
+        teksti = ("Kohderepo: agentti-pohja\nTodennus: aja routerin lokia vastaan (mcp-model-router: vitest).\n"
+                  "Korjaa yojono/kehitys.sh ja avaa PR.")
+        nahdyt = []
+
+        def hae(repo):
+            nahdyt.append(repo)
+            return [{"nro": n, "tiedostot": ["src/%d.ts" % n]} for n in range(1, 6)] if repo == "mcp-model-router" else []
+        self.assertEqual(sarjoitus.tehtavan_repot(teksti), ["agentti-pohja"])
+        self.assertEqual(sarjoitus.tarkista(teksti, hae), (None, ""))
+        self.assertEqual(nahdyt, ["agentti-pohja"])
+        ilman = teksti.replace("Kohderepo: agentti-pohja\n", "")
+        self.assertIn("mcp-model-router: 5 avointa", sarjoitus.tarkista(ilman, hae)[0])   # ilman rivia kuten ennen
+
+    def test_kohderepo_rivin_muodot(self):
+        self.assertEqual(sarjoitus.kohderepot("**Kohderepo:** `mcp-model-router`, agentti-pohja."),
+                         ["mcp-model-router", "agentti-pohja"])
+        self.assertIsNone(sarjoitus.kohderepot("Kohderepo: tuntematon-repo"))   # tuntematon -> vanha paattely
+        self.assertIsNone(sarjoitus.kohderepot("katso kohderepo: agentti-pohja"))   # vain rivin alussa
+        self.assertEqual(sarjoitus.tehtavan_repot("Kohderepo: tuntematon\nmcp-model-router: korjaa"), ["mcp-model-router"])
+
+
 class Haku(unittest.TestCase):
     def test_hae_avoimet_lukee_tiedostot_ja_vanhat_nimet(self):
         vastaukset = {

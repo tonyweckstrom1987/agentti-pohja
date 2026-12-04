@@ -1,0 +1,1 @@
+- claudejono/sarjoitus: tehtavan rivi `Kohderepo: <repo>` rajaa PR-sarjoituksen siihen repoon; taustana mainittu toinen repo (4.12.2026: routerin 5/5 PR:aa) ei enaa pida tehtavaa ODOTTAA-tilassa. Itsesuunnittelun ohje lisaa rivin PR-tehtaviin.

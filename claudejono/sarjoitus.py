@@ -9,7 +9,8 @@ Saannot (tarkista()):
 2. Jos tehtavan mainitsema tiedosto on avoimessa PR:ssa, jota tehtava ei jatka: tehtava odottaa (jaa jonoon ilman tulosta).
 3. Jos repossa on RAJA_AVOIMIA tai enemman avoimia PR:ia eika tehtava jatka niista mitaan: tehtava odottaa.
 
-Kohde: tehtavassa nimetyt repot (OLETUS_REPOT); jos repoa ei nimeta mutta tehtava mainitsee polun, jonka hakemisto on
+Kohde: rivin `Kohderepo: <repo>` repot, jos rivi on (muut maininnat ovat silloin taustaa). Muuten tehtavassa
+nimetyt repot (OLETUS_REPOT); jos repoa ei nimeta mutta tehtava mainitsee polun, jonka hakemisto on
 agentti-pohjassa, OLETUS_REPO. Muut (esim. docs-repon koulu/-polut) eivat kuulu sarjoitukseen.
 Sarjoitus koskee vain PR-tehtavia (teksti mainitsee PR:n) ja vain Claude-reittia (ajuri.aja).
 Lukuvirhe (verkko, raja, JSON) ei esta ajoa: sarjoitus on ruuhkan ehkaisy, ei turvaraja (PR-tyokalun omat rajat
@@ -30,6 +31,9 @@ PR_TEHTAVA_RE = re.compile(r"\bPR\b|(?i:pull request)")   # isot kirjaimet: "pr-
 POLKU_RE = re.compile(r"(?<![\w/.:~-])((?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]*\.[A-Za-z0-9]{1,6})(?![\w/])")
 NIMI_RE = re.compile(r"`([A-Za-z0-9_-][A-Za-z0-9_.-]*\.[A-Za-z0-9]{1,6})`")
 OHITETUT_ALUT = ("docs-ulos/", "docs/muutokset/")   # docs-repoon menevat ja haarakohtaiset muutosrivit eivat ole jaettuja
+# Kohderepo-rivi rajaa sarjoituksen sen repoihin. Vika 4.12.2026: agentti-pohjan tehtava 2026-12-04-01 mainitsi
+# taustana routerin raportin, ja routerin 5/5 avointa PR:aa piti sen ODOTTAA-tilassa 3,5 h.
+KOHDEREPO_RE = re.compile(r"(?im)^[\s>*#_-]*kohderepo\b[*_]*\s*:[ \t]*(.+)$")
 VIITE_RE = re.compile(r"(?:#|\bPR(?::[a-z\u00e4\u00f6]+)?\s+#?|/pull/)(\d{1,6})\b", re.IGNORECASE)
 
 
@@ -63,9 +67,24 @@ def _agentti_pohjan_polku(polku, juuri):
         return False
 
 
+def kohderepot(teksti, repot=OLETUS_REPOT):
+    """Rivin `Kohderepo: a, b` tunnetut repot (jarjestyksessa); None, jos rivia ei ole tai siina ei ole tunnettua repoa."""
+    m = KOHDEREPO_RE.search(teksti or "")
+    if not m:
+        return None
+    nimet = [n.strip(" `*_.") for n in re.split(r"[,\s]+", m.group(1))]
+    loydetyt = [n for n in dict.fromkeys(nimet) if n in repot]
+    return loydetyt or None
+
+
 def tehtavan_repot(teksti, repot=OLETUS_REPOT, juuri=None):
-    """Nimetyt repot tekstin jarjestyksessa; jos ei yhtaan mutta agentti-pohjan koodipolkuja on, [OLETUS_REPO]; muuten []."""
+    """Kohderepot: jos tehtavassa on rivi `Kohderepo:`, vain sen repot (muut maininnat ovat taustaa, 4.12.2026).
+    Muuten nimetyt repot tekstin jarjestyksessa; jos ei yhtaan mutta agentti-pohjan koodipolkuja on, [OLETUS_REPO];
+    muuten []."""
     teksti = teksti or ""
+    kohde = kohderepot(teksti, repot)
+    if kohde:
+        return kohde
     loydetyt = []
     for r in repot:
         m = re.search(r"(?<![\w-])" + re.escape(r) + r"(?![\w-])", teksti)
