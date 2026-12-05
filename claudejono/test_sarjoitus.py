@@ -90,13 +90,13 @@ class Saannot(unittest.TestCase):
         syy, _ = sarjoitus.tarkista(self.T, avoimet((505, ["claudejono/silmukka.py"])))
         self.assertIsNone(syy)
 
-    def test_raja_viisi(self):
-        nelja = avoimet(*[(n, ["x/%d.py" % n]) for n in range(1, 5)])
-        viisi = avoimet(*[(n, ["x/%d.py" % n]) for n in range(1, 6)])
-        self.assertIsNone(sarjoitus.tarkista(self.T, nelja)[0])
-        syy, _ = sarjoitus.tarkista(self.T, viisi)
-        self.assertIn("5 avointa PR:aa (raja 5)", syy)
-        self.assertEqual(sarjoitus.RAJA_AVOIMIA, 5)
+    def test_raja_kymmenen(self):
+        yhdeksan = avoimet(*[(n, ["x/%d.py" % n]) for n in range(1, 10)])
+        kymmenen = avoimet(*[(n, ["x/%d.py" % n]) for n in range(1, 11)])
+        self.assertIsNone(sarjoitus.tarkista(self.T, yhdeksan)[0])
+        syy, _ = sarjoitus.tarkista(self.T, kymmenen)
+        self.assertIn("10 avointa PR:aa (raja 10)", syy)
+        self.assertEqual(sarjoitus.RAJA_AVOIMIA, 10)
 
     def test_raja_ei_koske_jatkoa(self):
         viisi = avoimet(*[(n, ["x/%d.py" % n]) for n in range(1, 6)])
@@ -134,12 +134,12 @@ class Saannot(unittest.TestCase):
 
         def hae(repo):
             nahdyt.append(repo)
-            return [{"nro": n, "tiedostot": ["src/%d.ts" % n]} for n in range(1, 6)] if repo == "mcp-model-router" else []
+            return [{"nro": n, "tiedostot": ["src/%d.ts" % n]} for n in range(1, sarjoitus.RAJA_AVOIMIA + 1)] if repo == "mcp-model-router" else []
         self.assertEqual(sarjoitus.tehtavan_repot(teksti), ["agentti-pohja"])
         self.assertEqual(sarjoitus.tarkista(teksti, hae), (None, ""))
         self.assertEqual(nahdyt, ["agentti-pohja"])
         ilman = teksti.replace("Kohderepo: agentti-pohja\n", "")
-        self.assertIn("mcp-model-router: 5 avointa", sarjoitus.tarkista(ilman, hae)[0])   # ilman rivia kuten ennen
+        self.assertIn("mcp-model-router: %d avointa" % sarjoitus.RAJA_AVOIMIA, sarjoitus.tarkista(ilman, hae)[0])   # ilman rivia kuten ennen
 
     def test_kohderepo_rivin_muodot(self):
         self.assertEqual(sarjoitus.kohderepot("**Kohderepo:** `mcp-model-router`, agentti-pohja."),

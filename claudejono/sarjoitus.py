@@ -19,7 +19,7 @@ pysyvat). Virheesta kirjataan vain tyypin nimi.
 import re
 from pathlib import Path
 
-RAJA_AVOIMIA = 5            # avoimia PR:ia per repo (A1174); vanha PR-jarru (silmukka.PR_JARRU_RAJA) koskee vain suunnittelua
+RAJA_AVOIMIA = 10           # avoimia PR:ia per repo (A1174 5 -> A1245 10, Tony 5.12.2026); vanha PR-jarru (silmukka.PR_JARRU_RAJA) koskee vain suunnittelua
 OLETUS_REPO = "agentti-pohja"
 REPO_JUURI = Path(__file__).resolve().parent.parent   # agentti-pohjan juuri, josta ajuri ajetaan
 OMISTAJA = "tonyweckstrom1987"
