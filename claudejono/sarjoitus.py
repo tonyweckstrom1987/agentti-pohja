@@ -100,7 +100,7 @@ def viitatut_prt(teksti):
     return {int(n) for n in VIITE_RE.findall(teksti or "")}
 
 
-# Jatkoviite (itseparannus 6.12.2026, Tony "kyllä"): pelkka maininta ei tee tehtavasta jatkoa. Yolla 5.-6.12. uudet
+# Jatkoviite (itseparannus 6.12.2026, Tony "kylla"): pelkka maininta ei tee tehtavasta jatkoa. Yolla 5.-6.12. uudet
 # PR-tehtavat mainitsivat taustana avoimia PR:ia ("odottavat PR:ien #531 ja #533 yhdistamista"), jolloin raja ohittui
 # ja auki oli 8-9 PR:aa. Jatko = PR:n numero tehtavan otsikossa (ensimmainen #-otsikko) tai jatkoverbin perassa
 # (jatka, korjaa, paivita, viimeistele; enintaan kaksi sanaa valissa), esim. "Jatka PR #505" tai "# Korjaa PR #534".

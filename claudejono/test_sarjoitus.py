@@ -250,7 +250,7 @@ class Jatkoviite(unittest.TestCase):
         self.assertIsNone(sarjoitus.tarkista(t, self.VIISI)[0])
 
     def test_jatkoverbi_kahden_sanan_paassa(self):
-        self.assertEqual(sarjoitus.jatkoviitteet("Paivita avoin Aivo-PR #534 uuteen kärkeen."), {534})
+        self.assertEqual(sarjoitus.jatkoviitteet("Paivita avoin Aivo-PR #534 uuteen karkeen."), {534})
         self.assertEqual(sarjoitus.jatkoviitteet("Jatka PR:aa #505 ja korjaa https://github.com/a/b/pull/511"), {505, 511})
 
     def test_taustamaininta_ei_ohita_samaa_tiedostoa(self):
