@@ -1,0 +1,18 @@
+# Mallitiedosto: ei asenna mitaan. Tilauskaista, vaihe 1 (suunnitelma tyokalutilaus.md, osa 2). Asennus: claudejono/README.md, osio "Tilauskaista".
+# Lukee Gitean avoimet Tilaus-issuet issue-lukutunnuksella (root 0400) ja kirjoittaa paikallisen tehtavan /var/lib/claude-tilaus/tehtavat/.
+# Ei Claudea, ei docs-repoa, ei Telegramia.
+[Unit]
+Description=Tilauskaista: poimi kuitatut Tilaus-issuet paikallisiksi tehtaviksi
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/agentti-pohja
+Environment=CLAUDETILAUS_TILA=/var/lib/claude-tilaus
+Environment=CLAUDETILAUS_TUNNUS=/etc/claude-tilaus/gitea-issue.token
+Environment=CLAUDETILAUS_GITEA_OSOITE=/etc/claudejono-pr/gitea-osoite
+ExecStart=/usr/bin/python3 -B -m claudejono.tilauskaista poiminta
+TimeoutStartSec=120
+PrivateTmp=true
+NoNewPrivileges=true

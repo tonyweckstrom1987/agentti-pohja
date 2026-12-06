@@ -291,10 +291,11 @@ def yhdista_erot(*lahteet):
     return "; ".join(tekstit) or None
 
 
-def keraa(repo, perus, nyt, hae=None, yksikot=None, ero=None, kaistavahti=None):
+def keraa(repo, perus, nyt, hae=None, yksikot=None, ero=None, kaistavahti=None, tilauslahde=None):
     """Kokoaa kooste-aineiston. `hae` = GitHub-haku (testeissa tekaistu), `yksikot` = failed-yksikoiden lahde,
     `ero` = kayttoonoton eron lahde (kutsuttava, palauttaa tekstin tai None; oletuksena ei hae mitaan),
-    `kaistavahti` = pysahtyneiden kaistojen lahde (kutsuttava (repo, nyt) -> rivilista; oletuksena pysahtyneet_kaistat)."""
+    `kaistavahti` = pysahtyneiden kaistojen lahde (kutsuttava (repo, nyt) -> rivilista; oletuksena pysahtyneet_kaistat),
+    `tilauslahde` = tilauskaistan rivin lahde (kutsuttava (tilakansio) -> teksti tai None; oletuksena tilauskaista.aamukooste_rivi)."""
     from agentti import aamupaketti
     alku = nyt - timedelta(hours=IKKUNA_H)
     tulokset = lue_tulokset(repo, alku, nyt)
@@ -355,7 +356,12 @@ def keraa(repo, perus, nyt, hae=None, yksikot=None, ero=None, kaistavahti=None):
         tavoite_ohitetut = tavoitehylatyt(repo)
     except Exception:
         tavoite_ohitetut = []
-    return {"tavoite_ohitetut": tavoite_ohitetut, "kaistavaroitukset": kaistavaroitukset, "nyt": nyt, "aivo_valmis": aivo_valmis, "tarkastaja_virheet": tarkastaja_virheet, "kaistat": kaistat, "kulutus": kulutus_teksti, "varaus": varaus_rivi, "varaus_kysymys": varaus_kysymys, "tulokset": tulokset, "uudet_prt": prt, "opit": opit, "tonylle": tonylle_uudet(repo, alku), "paatokset": avoimet_paatokset(repo, nyt), "saannot": tonylle_uudet(repo, alku, SAANTOPAIVITYKSET),
+    try:   # tilauskaista (tyokalutilaus.md kohta 13): vain maara ja PR-numerot, ei tyokalun nimea; virhe ei kaada koostetta
+        from . import tilauskaista
+        tilaukset = (tilauslahde or tilauskaista.aamukooste_rivi)(os.environ.get("CLAUDETILAUS_TILA", tilauskaista.OLETUS_TILA))
+    except Exception:
+        tilaukset = None
+    return {"tilaukset": tilaukset, "tavoite_ohitetut": tavoite_ohitetut, "kaistavaroitukset": kaistavaroitukset, "nyt": nyt, "aivo_valmis": aivo_valmis, "tarkastaja_virheet": tarkastaja_virheet, "kaistat": kaistat, "kulutus": kulutus_teksti, "varaus": varaus_rivi, "varaus_kysymys": varaus_kysymys, "tulokset": tulokset, "uudet_prt": prt, "opit": opit, "tonylle": tonylle_uudet(repo, alku), "paatokset": avoimet_paatokset(repo, nyt), "saannot": tonylle_uudet(repo, alku, SAANTOPAIVITYKSET),
             "pr": pr_ryhmat, "pr_virheita": virheet, "yojono": yojono_tila(perus, nyt),
             "yksikot": (yksikot or rikkinaiset_yksikot)(), "vaiteportti": vaiteportti.puutteet(repo), "ero": ero_teksti}
 
@@ -419,6 +425,8 @@ def rivit(t):
         osat.append(f"y\u00f6jono {yj['valmis']} valmis")
     if t.get("kaistat"):
         osat.append(t["kaistat"])
+    if t.get("tilaukset"):
+        osat.append(t["tilaukset"])
     tehty = "Tehty: " + "; ".join(osat) + "."
 
     kesken_nimet = [r["nimi"].removesuffix(".md") for r in t["tulokset"] if r["tila"] == "KESKEN"]

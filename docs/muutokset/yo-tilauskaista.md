@@ -1,0 +1,1 @@
+- claudejono: eristetty tilauskaista Gitean Tilaus-issueille (tyokalutilaus.md osa 2): tunneittainen poiminta rootina erillisella issue-lukutunnuksella, tekijan, otsikon, tilaus-sha:n ja lomakkeen tarkistus, paikallinen tehtava ja raportti ilman docs-repoa, Telegramia ja Aivo-arviota, kaksoispoiminnan esto ja ylaraja 2 avointa; aamukoosteeseen rivi "tilauksia rakenteilla".

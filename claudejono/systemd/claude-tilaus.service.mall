@@ -1,0 +1,27 @@
+# Mallitiedosto: ei asenna mitaan. Tilauskaista, vaihe 2: yksi paikallinen tilaustehtava (claudejono/tilauskaista.py).
+# Ajuri on root; agentti ajetaan kayttajana claudetilaus (runuser), jonka kansiot muut kaistat eivat nae.
+# Tulos jaa vain paikalliseksi: /var/lib/claude-tilaus/tulokset/. Ei docs-repoa, ei Telegramia (ei EnvironmentFile=telegram.env tarkoituksella).
+[Unit]
+Description=Tilauskaista: rakenna yksi kuitattu tilaus ja avaa PR Giteaan
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/agentti-pohja
+Environment=CLAUDETILAUS_TILA=/var/lib/claude-tilaus
+Environment=CLAUDETILAUS_TYOHAK=/opt/agentscope/tilaus
+Environment=CLAUDETILAUS_KAYTTAJA=claudetilaus
+Environment=CLAUDETILAUS_KOTI=/var/lib/claudetilaus
+Environment=CLAUDETILAUS_CLAUDE=/var/lib/claudetilaus/.local/bin/claude
+# Jonon tila (kaistalukot, Claude-esto, kulukirja) ja kaistojen maara: samat kuin claude-jono@.service
+Environment=CLAUDEJONO_REPO=/var/lib/claude-jono/docs
+Environment=CLAUDEJONO_KAISTOJA=4
+Environment=CLAUDEJONO_KAYTTAJA=claudejono
+Environment=CLAUDEJONO_LUPATILA=auto
+EnvironmentFile=-/etc/claude-jono/asetukset.env
+ExecStart=/usr/bin/python3 -B -m claudejono.tilauskaista ajo
+# Opus 90 min + kirjaus
+TimeoutStartSec=6300
+# Ei NoNewPrivileges: agentin ainoa sudo-oikeus (claudejono-pr prbottina) tarvitsee sen.
+PrivateTmp=true
