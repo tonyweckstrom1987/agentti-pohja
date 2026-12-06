@@ -115,3 +115,31 @@ class MainKutsuu(Pohja):
 
     def test_tehty_tyo_ei_kutsu(self):
         self._main("claude-jono: valmis 2026-11-21-01-x.md", 1).assert_not_called()
+
+
+class ElonmerkinTekemattomat(Pohja):
+    """Vika 6.12.2026: elonmerkki sanoi 'jono tyhja', vaikka viisi tehtavaa odotti sarjoitusta (A1174) yli 4 h."""
+
+    def lue(self):
+        return (self.repo / "claude-jono" / "elonmerkki.md").read_text(encoding="utf-8")
+
+    def test_tyhja_jono_nayttaa_nollan(self):
+        nyt = datetime.now().astimezone() + timedelta(hours=3)
+        self.assertTrue(ajuri.elonmerkki(self.repo, "jono tyhja", nyt=nyt))
+        self.assertIn("- Tekemattomia tehtavia: 0\n", self.lue())
+
+    def test_odottavat_tehtavat_nakyvat_vaikka_tila_sanoo_tyhja(self):
+        for n in range(1, 6):
+            self.lisaa_tehtava(f"2026-12-06-0{n}-t{n}.md")
+        tul = self.repo / ajuri.JONO / "tulokset"
+        tul.mkdir(parents=True, exist_ok=True)
+        (tul / "2026-12-06-01-t1.md").write_text("valmis\n", encoding="utf-8")   # tehty ei lasketa
+        nyt = datetime.now().astimezone() + timedelta(hours=3)
+        self.assertTrue(ajuri.elonmerkki(self.repo, "jono tyhja (suunnittelu tauolla)", nyt=nyt))
+        self.assertIn("- Tekemattomia tehtavia: 4 (2026-12-06-02-t2.md, 2026-12-06-03-t3.md, "
+                      "2026-12-06-04-t4.md ja 1 muuta)\n", self.lue())
+
+    def test_rivin_muoto(self):
+        self.assertEqual(ajuri._odottavat_rivi([]), "0")
+        self.assertEqual(ajuri._odottavat_rivi(["a.md"]), "1 (a.md)")
+        self.assertEqual(ajuri._odottavat_rivi(["a.md", "b\n# x.md", "c.md"]), "3 (a.md, b?# x.md, c.md)")

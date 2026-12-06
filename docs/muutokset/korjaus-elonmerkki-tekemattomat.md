@@ -1,0 +1,1 @@
+- claudejono: elonmerkki näyttää tekemättömien tehtävien määrän ja enintään kolme nimeä (`- Tekemattomia tehtavia: N (...)`). Syy 6.12.2026: elonmerkki sanoi "jono tyhja (suunnittelu tauolla)", vaikka viisi tehtävää odotti PR-sarjoitusta (A1174) yli 4 h, eikä ulkoinen valvoja erottanut tyhjää jonoa odottavasta. Kaistan tila-viesti ja `aja()`-paluuarvo ennallaan.

@@ -1172,6 +1172,18 @@ def _siisti(teksti, pituus=200):
     return "".join(c if 32 <= ord(c) < 127 or c in "\u00e4\u00f6\u00c4\u00d6" else "?" for c in str(teksti))[:pituus]
 
 
+ELONMERKKI_NIMIA = 3
+
+
+def _odottavat_rivi(nimet, enintaan=ELONMERKKI_NIMIA):
+    """Tekemattomien maara ja enintaan kolme nimea. Vika 6.12.2026: elonmerkki sanoi 'jono tyhja', vaikka viisi tehtavaa
+    odotti sarjoitusta (A1174) yli 4 h; ulkoinen valvoja ei erottanut tyhjaa jonoa odottavasta."""
+    if not nimet:
+        return "0"
+    loput = len(nimet) - enintaan
+    return f"{len(nimet)} ({', '.join(_siisti(n, 80) for n in nimet[:enintaan])}{f' ja {loput} muuta' if loput > 0 else ''})"
+
+
 def elonmerkki(repo, tila_viesti, nyt=None, vali_s=ELONMERKKI_VALI_S):
     """Hiljainen jono (ei tuloksia eika uusia tehtavia) pushaa claude-jono/elonmerkki.md:n enintaan kerran vali_s:ssa.
     Ulkoinen valvoja (pilvi-istunto) erottaa nain hiljaisen jonon sammuneesta palvelimesta: 21.11.2026 kaistat 1-2
@@ -1184,12 +1196,14 @@ def elonmerkki(repo, tila_viesti, nyt=None, vali_s=ELONMERKKI_VALI_S):
             return False
         tila_viesti = _siisti(tila_viesti)
         kone = _siisti(socket.gethostname() or "tuntematon", 64)
+        odottavat = [t.name for t in odottavat_tehtavat(repo)]
         p = Path(repo) / JONO / ELONMERKKI
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(f"# Elonmerkki ({kone}, claude-jono)\n\n"
                      "Ajuri kirjoittaa taman, kun jono on ollut hiljaa (ei tuloksia eika tehtavia) vahintaan "
                      f"{vali_s // 3600} h. Ulkoinen valvoja lukee commitin ajan.\n\n"
-                     f"- Aika: {nyt.isoformat(timespec='minutes')}\n- Kone: {kone}\n- Kaistan 1 tila: {tila_viesti}\n", encoding="utf-8")
+                     f"- Aika: {nyt.isoformat(timespec='minutes')}\n- Kone: {kone}\n- Kaistan 1 tila: {tila_viesti}\n"
+                     f"- Tekemattomia tehtavia: {_odottavat_rivi(odottavat)}\n", encoding="utf-8")
         return bool(julkaise(repo, [p], "claude-jono: elonmerkki"))
     except (JonoVirhe, OSError, subprocess.SubprocessError) as virhe:
         # likainen tyopuu estaisi seuraavan pull --rebasen: palautetaan tiedosto (tai poistetaan uusi)
