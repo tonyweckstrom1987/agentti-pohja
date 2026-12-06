@@ -1,0 +1,220 @@
+"""Testit isanta/aivo-harjoitus/*.sh: syntaksi, kuiva-ajo, pakolliset parametrit ja tilan valinta.
+
+Turvallisuus: testi ei koskaan anna valitsinta --aja. Lisaksi skriptit ajetaan PATHilla, josta
+isannan hallintakomennot (pct, nft, ip, sysctl, ifup...) on piilotettu. Silloin yhteiset.sh ei
+tunnista Proxmox-isantaa (PCT_ON tyhja), vain luku -tarkistukset ohitetaan nakyvasti ja aja()
+vain tulostaa komennot. Lokit menevat valiaikaiseen kansioon (AIVO_KONTIT_DIR).
+Esimerkkiparametrit: isanta/aivo-harjoitus/asetukset.esimerkki (vain RFC 5737 -osoitteita).
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+KANSIO = Path(__file__).resolve().parent.parent / "isanta" / "aivo-harjoitus"
+
+# Skriptit kayttavat Linux-tyokaluja (flock, mktemp, bash 4): muualla ohitetaan.
+LINUX = sys.platform.startswith("linux") and all(shutil.which(x) for x in ("bash", "flock", "tee"))
+
+# Naita ei saa loytya testin PATHista: niiden puuttuminen pitaa skriptit kuivina ja sivuvaikutuksettomina.
+PIILOTETUT = {
+    "pct", "qm", "pvesm", "pveam", "pvesh", "pvecm", "nft", "iptables", "ip6tables",
+    "ip", "sysctl", "ifup", "ifdown", "ifreload", "modprobe", "systemctl",
+}
+
+ESIMERKKI = KANSIO / "asetukset.esimerkki"
+# Mallin NIMIPALVELIN on tyhja (Tonyn avoin paatos). Testi antaa sen ymparistossa
+# dokumentaatio-osoitteena (RFC 5737), joka kelpaa vain kuiva-ajoon.
+TESTI_NIMIPALVELIN = "198.51.100.53"
+
+
+# Esimerkkiparametrit luetaan asetukset.esimerkki-tiedostosta, jota skriptit lukevat myos
+# itse (--asetukset). Tiedostossa on vain RFC 5737 -dokumentaatio-osoitteita.
+def _esimerkkiasetukset():
+    arvot = {}
+    for rivi in ESIMERKKI.read_text(encoding="utf-8").splitlines():
+        m = re.match(r'^([A-Z][A-Z0-9_]*)=(?:"([^"]*)"|(\S*))\s*$', rivi)
+        if m:
+            arvo = m.group(2) if m.group(2) is not None else m.group(3)
+            if arvo:
+                arvot[m.group(1)] = arvo
+    return arvot
+
+
+def _osoite(cidr):
+    return cidr.split("/", 1)[0]
+
+
+ASETUKSET = _esimerkkiasetukset()
+VERKKO = dict(ASETUKSET, NIMIPALVELIN=TESTI_NIMIPALVELIN)
+
+# nimi -> (argumentit, ymparisto, pakolliset ymparistomuuttujat)
+SKRIPTIT = {}  # osat 2-4 lisaavat skriptit
+KIRJASTO = "yhteiset.sh"  # ladataan muista skripteista, ei ajeta itsenaisesti
+
+
+def _rajattu_path(kohde: Path) -> str:
+    """Kokoaa kansioon symbolilinkit PATHin ohjelmiin, paitsi PIILOTETUT."""
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if not d or not os.path.isdir(d):
+            continue
+        for nimi in os.listdir(d):
+            if nimi in PIILOTETUT or (kohde / nimi).exists():
+                continue
+            p = os.path.join(d, nimi)
+            if os.path.isfile(p) and os.access(p, os.X_OK):
+                (kohde / nimi).symlink_to(p)
+    return str(kohde)
+
+
+@unittest.skipUnless(LINUX, "vaatii Linuxin, bashin ja flockin")
+class AivoHarjoitusSkriptit(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._bin = tempfile.TemporaryDirectory()
+        cls.path = _rajattu_path(Path(cls._bin.name))
+        cls.bash = shutil.which("bash", path=cls.path)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._bin.cleanup()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.kontit = Path(self.tmp.name) / "aivo-kontit"
+
+    def aja(self, nimi, argumentit, ymparisto):
+        self.assertNotIn("--aja", argumentit, "testi ei saa koskaan ajaa --aja-tilaa")
+        env = {"PATH": self.path, "HOME": self.tmp.name, "LANG": "C", "LC_ALL": "C",
+               "AIVO_KONTIT_DIR": str(self.kontit)}
+        env.update(ymparisto)
+        return subprocess.run([self.bash, str(KANSIO / nimi), *argumentit], env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+
+    def test_kaikki_skriptit_ja_suoritusoikeus(self):
+        loydetyt = sorted(p.name for p in KANSIO.glob("*.sh"))
+        self.assertEqual(loydetyt, sorted([*SKRIPTIT, KIRJASTO]))
+        for nimi in loydetyt:
+            with self.subTest(nimi=nimi):
+                self.assertTrue(os.access(KANSIO / nimi, os.X_OK), "suoritusoikeus puuttuu")
+
+    def test_bash_n(self):
+        for nimi in [*SKRIPTIT, KIRJASTO]:
+            with self.subTest(nimi=nimi):
+                r = subprocess.run([self.bash, "-n", str(KANSIO / nimi)], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_testin_path_ei_sisalla_isannan_komentoja(self):
+        for nimi in PIILOTETUT:
+            self.assertIsNone(shutil.which(nimi, path=self.path), nimi)
+
+    def test_kirjasto_ei_aja_mitaan(self):
+        r = self.aja(KIRJASTO, [], {})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout + r.stderr, "")
+        self.assertFalse(self.kontit.exists())
+
+    def test_esimerkissa_vain_dokumentaatio_osoitteita(self):
+        teksti = ESIMERKKI.read_text(encoding="utf-8")
+        osoitteet = re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", teksti)
+        self.assertTrue(osoitteet)
+        sallitut = ("192.0.2.", "198.51.100.", "203.0.113.")
+        for o in osoitteet:
+            with self.subTest(osoite=o):
+                self.assertTrue(o.startswith(sallitut), o)
+        self.assertNotIn("NIMIPALVELIN", ASETUKSET, "mallin NIMIPALVELIN pitaa olla tyhja paikkamerkki")
+
+    def test_esimerkkiosoite_ei_kelpaa_aja_tilaan(self):
+        # vaadi_osoite kutsutaan suoraan kirjastosta: skriptia ei ajeta --aja-tilassa.
+        koodi = '. "$0"; TILA=$1; NIMIPALVELIN=$2; vaadi_osoite NIMIPALVELIN; echo hyvaksytty'
+        env = {"PATH": self.path, "AIVO_KONTIT_DIR": str(self.kontit)}
+        for tila, ip, odotus in (("--aja", TESTI_NIMIPALVELIN, 2), ("--kuiva", TESTI_NIMIPALVELIN, 0),
+                                 ("--aja", "", 2), ("--aja", "300.1.1.1", 2)):
+            with self.subTest(tila=tila, ip=ip):
+                r = subprocess.run([self.bash, "-c", koodi, str(KANSIO / KIRJASTO), tila, ip], env=env,
+                                   capture_output=True, text=True, timeout=30)
+                self.assertEqual(r.returncode, odotus, r.stdout + r.stderr)
+
+    def test_testi_ei_lue_osoitteita_sh_tiedostoista(self):
+        # Osoitteet tulevat vain asetukset.esimerkki-tiedostosta, ei skriptien kommenteista.
+        for nimi in [*SKRIPTIT, KIRJASTO]:
+            with self.subTest(nimi=nimi):
+                teksti = (KANSIO / nimi).read_text(encoding="utf-8")
+                for avain in ("OHJAUS_IP", "AJO_IP", "KOHDE_IP", "AJO_GW"):
+                    self.assertNotIn(_osoite(ASETUKSET[avain]), teksti)
+
+    def kirjasto(self, koodi, *argumentit, syote=None):
+        """Ajaa yhteiset.sh:n funktion suoraan (ei skriptia, ei --aja-tilaa)."""
+        env = {"PATH": self.path, "AIVO_KONTIT_DIR": str(self.kontit), "LANG": "C", "LC_ALL": "C"}
+        return subprocess.run([self.bash, "-c", '. "$0"; ' + koodi, str(KANSIO / KIRJASTO), *argumentit],
+                              env=env, input=syote, capture_output=True, text=True, timeout=30)
+
+    def test_palomuuri_hylataan(self):
+        # tarkista_ei_palomuuria saa asetukset parametrina, joten pct:ta ei kutsuta.
+        koodi = 'PCT_ON=1; tarkista_ei_palomuuria 999 "$1" && echo hyvaksytty'
+        for net, odotus in (("net0: name=eth0,bridge=vmbr7,firewall=1,hwaddr=BC:24:11:00:00:01", 1),
+                            ("net0: name=eth0,bridge=vmbr7,ip=192.0.2.2/26,firewall=1", 1),
+                            ("net1: firewall=1,name=eth1,bridge=vmbr7", 1),
+                            ("net0: name=eth0,bridge=vmbr7,firewall=0,hwaddr=BC:24:11:00:00:01", 0),
+                            ("net0: name=eth0,bridge=vmbr7", 0)):
+            with self.subTest(net=net):
+                r = self.kirjasto(koodi, net)
+                self.assertEqual(r.returncode, odotus, r.stdout + r.stderr)
+                if odotus:
+                    self.assertIn("firewall=1", r.stdout)
+                else:
+                    self.assertIn("hyvaksytty", r.stdout)
+        # Valiliitantojen nimet: vain oman kontin fwbr/fwln/fwpr.
+        r = self.kirjasto('printf "%s\\n" fwbr125i0 fwln125i0 fwpr125p0 fwbr1250i0 veth125i0 fwpr12p0 tap125i0 '
+                          '| grep -E "$(palomuuriportti_re 125)"')
+        self.assertEqual(r.stdout.split(), ["fwbr125i0", "fwln125i0", "fwpr125p0"], r.stderr)
+
+    def _pve_puu(self, viittaus=True):
+        juuri = Path(self.tmp.name) / "nodes"
+        (juuri / "n1" / "lxc").mkdir(parents=True)
+        silta = "vmbr7" if viittaus else "vmbr8"
+        (juuri / "n1" / "lxc" / "200.conf").write_text(
+            "net0: name=eth0,bridge=%s,firewall=0,type=veth\n" % silta, encoding="utf-8")
+        return juuri
+
+    def test_siltaviittaus_ilman_virtuaalikoneita(self):
+        # qemu-server-hakemistoa ei ole: vanha grep-ehto palautti 2 osumasta huolimatta.
+        juuri = self._pve_puu()
+        vanha = self.kirjasto('grep -lsE "bridge=vmbr7(,|$)" "$1"/*/lxc/*.conf "$1"/*/qemu-server/*.conf',
+                              str(juuri))
+        self.assertEqual(vanha.returncode, 2, "vian toisto: kirjaimellinen glob -> grep palauttaa 2")
+        r = self.kirjasto('silta_viitattu vmbr7 "$1"', str(juuri))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("200.conf", r.stdout)
+        r = self.kirjasto('silta_viitattu vmbr9 "$1"', str(juuri))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        # lxc.net.N.link -rivi tunnistetaan myos.
+        (juuri / "n1" / "lxc" / "201.conf").write_text("lxc.net.0.link = vmbr9\n", encoding="utf-8")
+        self.assertEqual(self.kirjasto('silta_viitattu vmbr9 "$1"', str(juuri)).returncode, 0)
+
+    def test_siltaviittaus_ilman_asetustiedostoja_ei_lue_syotetta(self):
+        # Tyhja lista ei saa paatya grepille: se lukisi silloin syotetta.
+        juuri = Path(self.tmp.name) / "tyhja"
+        juuri.mkdir()
+        r = self.kirjasto('silta_viitattu vmbr7 "$1"', str(juuri), syote="bridge=vmbr7\n")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.stdout, "")
+
+    def test_siltaviittaus_vm_ilman_kontteja(self):
+        juuri = Path(self.tmp.name) / "nodes"
+        (juuri / "n1" / "qemu-server").mkdir(parents=True)
+        (juuri / "n1" / "qemu-server" / "300.conf").write_text("net0: virtio=BC:24:11:00:00:02,bridge=vmbr7\n",
+                                                             encoding="utf-8")
+        r = self.kirjasto('silta_viitattu vmbr7 "$1"', str(juuri))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("300.conf", r.stdout)
+
+
+
+if __name__ == "__main__":
+    unittest.main()

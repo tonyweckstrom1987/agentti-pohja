@@ -1,0 +1,37 @@
+# Aivon harjoitusymparisto: asetustiedoston malli.
+# Oikea tiedosto on vain isannalla (oletus /root/aivo-kontit/asetukset, tila 0600 root),
+# eika sita vieda repoon. Skriptit lukevat sen valitsimella --asetukset TIEDOSTO tai oletuspolusta.
+# Tiedostoa ei ajeta: vain rivit NIMI=arvo ja NIMI="arvo arvo" hyvaksytaan, ja vain tunnetut nimet.
+# Ymparistomuuttuja voittaa tiedoston arvon. Tyhja arvo = ei asetettu (pakollinen -> paluukoodi 2).
+#
+# Taman mallin osoitteet ovat RFC 5737 -dokumentaatio-osoitteita. Ne kelpaavat vain --kuiva-ajoon:
+# --aja hylkaa ne (aliverkkojen pitaa olla 10-alkuisessa yksityisessa verkossa, ja NIMIPALVELIN ja INTERNET_TESTI
+# eivat saa olla esimerkkiosoitteita). Oikeat arvot: tonylle.md ja docs-repon infradokumentit.
+
+# Sisaiset sillat (ei fyysista porttia). vmbr0-4 ja ULOSSILTA ovat kiellettyja.
+OHJAUSSILTA=vmbr5
+AJOSILTA=vmbr6
+KOHDESILTA=vmbr7
+# ULOSSILTA=vmbr0
+
+# Kontin osoite/peite ja isannan osoite samassa sillassa (kontin yhdyskaytava).
+OHJAUS_IP=192.0.2.2/26
+OHJAUS_GW=192.0.2.1
+AJO_IP=192.0.2.66/26
+AJO_GW=192.0.2.65
+KOHDE_IP=192.0.2.130/26
+KOHDE_GW=192.0.2.129
+
+# Ajokontin komentovalittajan TCP-portti.
+VALITTAJA_PORTTI=8895
+
+# Isannan tunnetut verkot (konttiverkot, tailnet...), joihin uudet aliverkot eivat saa osua.
+VARATUT="198.51.100.0/24 203.0.113.0/25"
+
+# Ainoa nimipalvelin, jonka asennusikkuna sallii (nft-saanto UDP 53). Sama arvo
+# luo-ajoverkko.sh:lle ja luo-ajokontti.sh:lle. Valinta on Tonyn avoin paatos
+# (tonylle.md 5.12.), joten mallissa arvo on tyhja: skriptit kieltaytyvat ilman sita.
+NIMIPALVELIN=
+
+# Julkinen osoite, jonka TCP 443 -portin pitaa olla estetty konteista (internet-estotarkistus).
+INTERNET_TESTI=203.0.113.200
