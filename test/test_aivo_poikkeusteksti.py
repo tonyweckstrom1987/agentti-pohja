@@ -92,6 +92,11 @@ SALLITUT = {
     ("aivo/agentti/tyokalut.py", "_verkko", "Exception", "str"):  # koodiportti HAKUKOODI_RE
         (1, "str(e) vain HakuVirhelle, ja teksti menee mallille vain jos HAKUKOODI_RE (tunnettu kiintea koodi) tasmaa; "
             "muuten 'sisainen virhe (Tyyppi)'"),
+    ("aivo/agentti/tyokalut.py", "_ajo", "TyokaluVirhe", "str"):  # tyokalun tulos mallille (R2)
+        (1, "TyokaluVirhe: vakiot ja raja-arvot; nimi on koodissa annettu kentan nimi (aikaraja_s)"),
+    ("aivo/agentti/tyokalut.py", "_ajo", "Exception", "str"):  # koodiportti KOMENTOKOODI_RE (R2)
+        (1, "str(e) vain KomentoVirhelle, ja teksti menee mallille vain jos KOMENTOKOODI_RE.fullmatch (tunnettu "
+            "kiintea koodi) tasmaa; muuten 'sisainen virhe (Tyyppi)'"),
     ("aivo/agentti_ajuri.py", "tarkista_syote", "polut.PolkuVirhe", "prosentti"):  # liitteen nimen virhe
         (1, "PolkuVirhe: vakiot ja raja-arvot (polut.py), ei liitteen nimea eika sisaltoa"),
     ("aivo/agentti_ajuri.py", "aja_seuraava", "SyoteVirhe", "str"):  # ajon tulos "pyynto: ..."
@@ -144,6 +149,8 @@ SALLITUT = {
     ("aivo/verkkohaku.py", "Hakuistunto.sivu", "HakuVirhe", "str"):  # hakuloki: str(e)[:40]
         (1, HAKU_KOODI + "; hakulokiin"),
     ("aivo/verkkohaku.py", "tee_kuljetin.laheta", "urllib.error.HTTPError", "prosentti"):  # "http_%d"
+        (1, HTTP_KOODI),
+    ("aivo/komentoistunto.py", "Komentoistunto._laheta", "urllib.error.HTTPError", "prosentti"):  # "http_%d"
         (1, HTTP_KOODI),
     # --- 29.11. (#483, #488 mainissa): nelja uutta kohtaa, viesti todistettavasti kiintea ---
     ("aivo/agentti/malli.py", "tarkista_paattely_max", "yksityinen_or.YksityinenVirhe", "str"):  # #483

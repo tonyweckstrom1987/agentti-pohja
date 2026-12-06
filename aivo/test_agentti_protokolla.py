@@ -126,5 +126,13 @@ class ProtokollaTesti(unittest.TestCase):
         self.assertEqual(j.teksti, "ajatus\n")
 
 
+    def test_komento_vain_ajonimilla(self):
+        teksti = lohko("komento", {"komento": "ls", "aikaraja_s": 5})
+        self.assertIn("tuntematon", p.jasenna(teksti).virhe)
+        j = p.jasenna(teksti, sallitut=p.NIMET + p.AJONIMET)
+        self.assertEqual(j.kutsu, p.Kutsu("komento", {"komento": "ls", "aikaraja_s": 5}))
+        self.assertEqual(p.AJONIMET, ("komento",))
+        self.assertNotIn("komento", p.NIMET + p.VERKKONIMET)
+
 if __name__ == "__main__":
     unittest.main()

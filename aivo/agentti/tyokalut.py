@@ -6,6 +6,9 @@ urllib-, socket-, http- eika subprocess-moduuleja. Poistotyokalua ei ole.
 Verkkotyokalut hae ja sivu (A1101) eivat avaa yhteytta itse: ne kutsuvat vain parametrina annettua hakuistuntoa
 (`verkko`, aivo.verkkohaku.Hakuistunto), joka kulkee vartijan ja hakuvalittajan kautta. Ilman istuntoa ne
 palauttavat virheen.
+Ajotyokalu komento (R2) ei myoskaan aja mitaan itse: se kutsuu vain parametrina annettua ajoistuntoa (`ajo`,
+aivo.komentoistunto.Komentoistunto), joka kulkee ajokontin komentovalittajan kautta. Ilman istuntoa se palauttaa
+virheen. Komentoja ei suodateta (A1222); turva tulee ajokontin eristyksesta.
 Kaikki virheet palautetaan Tulos-oliona; mikaan mallin antama arvo ei nosta poikkeusta ulos.
 """
 import os
@@ -262,11 +265,72 @@ _VIHJE = {
 }
 
 
-def suorita(juuri, nimi, arg, verkko=None):
+RAJA_KOMENTO = 4000          # merkkia; sama kuin komentovalittajan KOMENTO_MAX_MERKKIA (testi tarkistaa)
+AIKARAJA_MIN_S = 1
+AIKARAJA_MAX_S = 600         # sama kuin komentovalittajan AIKARAJA_MAX_S (testi tarkistaa)
+
+
+def komento(ajo, arg):
+    _tarkista_avaimet(arg, ("komento", "aikaraja_s"))
+    teksti = arg.get("komento")
+    if not isinstance(teksti, str) or not teksti.strip():
+        raise TyokaluVirhe("komento puuttuu")
+    if len(teksti) > RAJA_KOMENTO:
+        raise TyokaluVirhe("komento on liian pitka (enintaan %d merkkia)" % RAJA_KOMENTO)
+    if "\x00" in teksti:
+        raise TyokaluVirhe("komento sisaltaa NUL-merkin")
+    aikaraja = _kokonaisluku(arg.get("aikaraja_s"), "aikaraja_s", AIKARAJA_MIN_S, AIKARAJA_MAX_S)
+    return Tulos(True, ajo.komento(teksti, aikaraja))
+
+
+AJOTYOKALUT = {"komento": komento}
+
+# Mallille paastetaan vain komentoistunnon ja komentovalittajan tunnetut kiinteat koodit. Lahteet: aivo/komentoistunto.py
+# (raise KomentoVirhe(...)) ja aivo/komentovalittaja.py (raise Virhe(...)); test_komentoistunto tarkistaa lahteet.
+_KOMENTOKOODIT = frozenset((
+    # komentoistunto.py
+    "osoite_ei_kelpaa", "tunnuksen_oikeudet", "tunnus_ei_kelpaa", "komento_puuttuu", "komento_liian_pitka",
+    "komento_ei_kelpaa", "aikaraja_ei_kelpaa", "vastaus_ei_kelpaa", "vastaus_liian_suuri", "polku_ei_sallittu",
+    "ei_aloitettu", "tulosteloki_oikeudet",
+    # komentovalittaja.py (HTTP-virheen runko {"virhe": koodi})
+    "nollaus_puuttuu", "nollaus_ei_kelpaa", "tunniste_ei_kelpaa", "tunniste_ei_tasmaa", "tunniste_kaytetty",
+    "ei_istuntoa", "tila_ei_kirjoitettavissa", "lopetus_epaonnistui", "kaynnistys_epaonnistui", "tuntematon_polku",
+    "tunnistus", "pituus_puuttuu", "pyynto_liian_suuri", "vain_json", "json_ei_kelpaa", "kiireinen", "sisainen",
+    "metodi_ei_sallittu",
+))
+KOMENTOKOODI_RE = re.compile(r"(?:%s|http_[1-5][0-9]{2}|(?:yhteysvirhe|tunnus_puuttuu) \(%s\))"
+                             % ("|".join(sorted(_KOMENTOKOODIT)), _POIKKEUSTYYPPI))
+_AJOVIHJE = {
+    "ei_istuntoa": " (ajokontin istunto ei ole voimassa; komentoja ei voi ajaa ennen nollausta)",
+    "lopetus_epaonnistui": " (edellisen komennon prosesseja jai eloon; ajokontti pitaa nollata)",
+    "kiireinen": " (edellinen komento on viela kaynnissa)",
+}
+
+
+def _ajo(nimi, arg, ajo):
+    if ajo is None:
+        return Tulos(False, "komentojen ajo ei ole kaytossa tassa tehtavassa")
+    if not isinstance(arg, dict):
+        return Tulos(False, "arg pitaa olla JSON-olio")
+    try:
+        return AJOTYOKALUT[nimi](ajo, arg)
+    except TyokaluVirhe as e:
+        return Tulos(False, str(e))
+    except Exception as e:  # KomentoVirhe: viesti on lyhyt koodi; muut: vain tyypin nimi
+        koodi = str(e) if type(e).__name__ == "KomentoVirhe" else ""
+        if KOMENTOKOODI_RE.fullmatch(koodi):   # vain koodin muotoinen teksti mallille, ei koskaan vapaata tekstia
+            return Tulos(False, "komento: " + koodi + _AJOVIHJE.get(koodi, ""))
+        return Tulos(False, "sisainen virhe (" + type(e).__name__ + ")")
+
+
+def suorita(juuri, nimi, arg, verkko=None, ajo=None):
     """Ajaa yhden tyokalun tyokansiossa `juuri`. Ei nosta poikkeusta: virhe tulee Tulos(ok=False)-oliona.
-    `verkko` = hakuistunto tai None (hae ja sivu eivat ole kaytossa)."""
+    `verkko` = hakuistunto tai None (hae ja sivu eivat ole kaytossa).
+    `ajo` = ajoistunto (aivo.komentoistunto.Komentoistunto) tai None (komento ei ole kaytossa)."""
     if nimi in VERKKOTYOKALUT:
         return _verkko(nimi, arg, verkko)
+    if nimi in AJOTYOKALUT:
+        return _ajo(nimi, arg, ajo)
     toiminto = TYOKALUT.get(nimi)
     if toiminto is None:
         return Tulos(False, "tuntematon tyokalu")
