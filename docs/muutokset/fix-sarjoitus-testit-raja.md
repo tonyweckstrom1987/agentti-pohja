@@ -1,0 +1,1 @@
+- claudejono: Jatkoviite-testien aineisto täyttää rajan vakiosta `RAJA_AVOIMIA` (oli kiinteästi 5), joten testit toimivat myös rajalla 10 (#529). Mainin CI oli punainen #545:n yhdistämisestä (b0cda5f) lähtien.
