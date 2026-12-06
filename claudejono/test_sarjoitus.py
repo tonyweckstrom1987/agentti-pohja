@@ -100,7 +100,7 @@ class Saannot(unittest.TestCase):
 
     def test_raja_ei_koske_jatkoa(self):
         viisi = avoimet(*[(n, ["x/%d.py" % n]) for n in range(1, 6)])
-        self.assertIsNone(sarjoitus.tarkista(self.T + " PR #3", viisi)[0])
+        self.assertIsNone(sarjoitus.tarkista(self.T + " Jatka PR #3", viisi)[0])
 
     def test_ei_pr_tehtavaa_ei_tarkisteta(self):
         def ei_saa(repo):
@@ -229,3 +229,31 @@ class AjuriKytkenta(Pohja):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Jatkoviite(unittest.TestCase):
+    """Itseparannus 6.12.2026: taustamaininta ei ole jatko, joten se ei ohita rajaa eika samaa tiedostoa."""
+    T = "Korjaa `claudejono/ajuri.py`. Yksi PR."
+    VIISI = staticmethod(avoimet(*[(n, ["x/%d.py" % n]) for n in range(531, 536)]))
+
+    def test_taustamaininta_ei_ohita_rajaa(self):
+        t = self.T + " Taustaa: R6-ketjun palat odottavat PR:ien #531, #533 ja #535 yhdistamista."
+        syy, _ = sarjoitus.tarkista(t, self.VIISI)
+        self.assertIn("avointa PR:aa", syy)
+
+    def test_luettelo_sulkeissa_ei_ole_jatko(self):
+        t = self.T + " Agentti-pohjassa oli 5 avointa PR:aa (#531, #532, #533, #534, #535)."
+        self.assertIn("avointa PR:aa", sarjoitus.tarkista(t, self.VIISI)[0])
+
+    def test_otsikon_viite_on_jatko(self):
+        t = "# Korjaa PR #533 tarkastajan hylkayksen jalkeen\n\n" + self.T
+        self.assertIsNone(sarjoitus.tarkista(t, self.VIISI)[0])
+
+    def test_jatkoverbi_kahden_sanan_paassa(self):
+        self.assertEqual(sarjoitus.jatkoviitteet("Paivita avoin Aivo-PR #534 uuteen kärkeen."), {534})
+        self.assertEqual(sarjoitus.jatkoviitteet("Jatka PR:aa #505 ja korjaa https://github.com/a/b/pull/511"), {505, 511})
+
+    def test_taustamaininta_ei_ohita_samaa_tiedostoa(self):
+        t = self.T + " Vrt. PR #505, joka odottaa yhdistamista."
+        syy, _ = sarjoitus.tarkista(t, avoimet((505, ["claudejono/ajuri.py"])))
+        self.assertIn("agentti-pohja#505", syy)

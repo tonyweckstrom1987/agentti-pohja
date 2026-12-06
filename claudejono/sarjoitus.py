@@ -100,6 +100,26 @@ def viitatut_prt(teksti):
     return {int(n) for n in VIITE_RE.findall(teksti or "")}
 
 
+# Jatkoviite (itseparannus 6.12.2026, Tony "kyllä"): pelkka maininta ei tee tehtavasta jatkoa. Yolla 5.-6.12. uudet
+# PR-tehtavat mainitsivat taustana avoimia PR:ia ("odottavat PR:ien #531 ja #533 yhdistamista"), jolloin raja ohittui
+# ja auki oli 8-9 PR:aa. Jatko = PR:n numero tehtavan otsikossa (ensimmainen #-otsikko) tai jatkoverbin perassa
+# (jatka, korjaa, paivita, viimeistele; enintaan kaksi sanaa valissa), esim. "Jatka PR #505" tai "# Korjaa PR #534".
+_PR_NUMERO = r"(?:#|\bPR(?::[a-z\u00e4\u00f6]+)?\s+#?|\S*/pull/)(\d{1,6})\b"
+JATKOVERBI_RE = re.compile(r"\b(?:jatk|korja|p\u00e4ivit|paivit|viimeistel)\w*\s+(?:[^\s#]+\s+){0,2}?" + _PR_NUMERO,
+                           re.IGNORECASE)
+OTSIKKO_RE = re.compile(r"(?m)^#\s+(.+)$")
+
+
+def jatkoviitteet(teksti):
+    """PR-numerot, joita tehtava oikeasti jatkaa: otsikon viitteet ja jatkoverbin peraiset viitteet."""
+    teksti = teksti or ""
+    numerot = {int(n) for n in JATKOVERBI_RE.findall(teksti)}
+    m = OTSIKKO_RE.search(teksti)
+    if m:
+        numerot |= viitatut_prt(m.group(1))
+    return numerot
+
+
 def sama_tiedosto(tehtavan, pr_n):
     """Tehtavan polku osuu PR:n tiedostoon, jos se on sama tai PR-polun loppuosa (kokonaisina osina)."""
     return pr_n == tehtavan or pr_n.endswith("/" + tehtavan)
@@ -114,7 +134,7 @@ def tarkista(teksti, hae_avoimet, raja=RAJA_AVOIMIA, repot=OLETUS_REPOT, juuri=N
     if not kohteet:
         return None, ""
     polut = tehtavan_polut(teksti)
-    viitteet = viitatut_prt(teksti)
+    viitteet = jatkoviitteet(teksti)
     huom = []
     for repo in kohteet:
         try:
