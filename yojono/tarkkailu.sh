@@ -5,6 +5,8 @@
 # Roolit: infra, automaatio, laatu, kasvu. Raportti: <perus>/raportit/<YOJONO_RAPORTTI>.md|json
 # Testikoukut: TARKKAILU_KUIVA=1 (ei claude-kutsua), TARKKAILU_PERUS, YOJONO_AJURI, TARKKAILU_CLAUDE, TARKKAILU_PYTHON, TARKKAILU_ENV,
 # TARKKAILU_KUVAKOMENTO (korvaa keraajan), TARKKAILU_TYO. TARKKAILU_MALLI valitsee mallin (oletus haiku: mallivertailu 18.10., doc 24).
+# TARKKAILU_AJATTELU: ajattelun tokenibudjetti kutsua kohden (MAX_THINKING_TOKENS, oletus 2000). Claude Coden oletus on 31 999, ja ajattelu
+# vei laaturoolin tulostokeneista noin 9/10 (26.11. ja 5.12. budjetti 0,80 USD loppui ennen raporttia, raportti ~2 000-2 600 tokenia).
 set -eu
 
 REPO="${1:-}"
@@ -32,6 +34,11 @@ TYO="${TARKKAILU_TYO:-/var/tmp/yojono-tyo}"
 CLAUDE="${TARKKAILU_CLAUDE:-/root/.local/bin/claude}"
 PYTHON="${TARKKAILU_PYTHON:-/opt/agentscope/bin/python}"
 set -a; . "${TARKKAILU_ENV:-/etc/yojono/env}"; set +a
+# Luetaan env-tiedoston jalkeen, jotta env-tiedoston MAX_THINKING_TOKENS ei ohita rajaa.
+AJATTELU="${TARKKAILU_AJATTELU:-2000}"
+case "$AJATTELU" in
+  ""|*[!0-9]*) echo "tarkkailu.sh: TARKKAILU_AJATTELU pitaa olla kokonaisluku" >&2; exit 2 ;;
+esac
 export CLAUDE_CONFIG_DIR="$BASE/claude"
 mkdir -p "$TYO" "$BASE/raportit"
 UL="$BASE/raportit/$YOJONO_RAPORTTI"
@@ -103,7 +110,7 @@ fi
 if [ -n "$OHITETTU" ]; then
   printf '{"total_cost_usd": 0, "ohitettu": true, "result": "ohitettu: GitHub-tilannekuva (github.md, sha256 %.8s) on identtinen saman roolin edellisen analysoidun ajon kanssa, joten uutta analysoitavaa ei ole eika mallikutsua tehty. Rooli analysoidaan uudelleen, kun GitHubin PR- tai commit-tila muuttuu tai edellisesta analyysista on kulunut yli 48 tuntia. Pakota ajo ymparistomuuttujalla YOJONO_PAKOTA=1."}\n' "$KUVAHASH" > "$UL.json"
 elif [ -z "$KUIVA" ]; then
-  ( cd "$TMP/kuva" && "$CLAUDE" -p "$PROMPT" --model "${TARKKAILU_MALLI:-haiku}" --max-budget-usd "$BUDJETTI" --permission-mode default \
+  ( cd "$TMP/kuva" && MAX_THINKING_TOKENS="$AJATTELU" "$CLAUDE" -p "$PROMPT" --model "${TARKKAILU_MALLI:-haiku}" --max-budget-usd "$BUDJETTI" --permission-mode default \
     --allowedTools "Read,Grep,Glob" \
     --disallowedTools "Bash" "Edit" "Write" "WebFetch" "WebSearch" "Read(//etc/**)" "Read(//root/**)" "Read(//var/lib/yojono/**)" "Read(//opt/**)" \
     --output-format json ) > "$UL.json" || true

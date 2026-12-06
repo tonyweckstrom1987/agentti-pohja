@@ -234,7 +234,8 @@ if __name__ == "__main__":
 class Jatkoviite(unittest.TestCase):
     """Itseparannus 6.12.2026: taustamaininta ei ole jatko, joten se ei ohita rajaa eika samaa tiedostoa."""
     T = "Korjaa `claudejono/ajuri.py`. Yksi PR."
-    VIISI = staticmethod(avoimet(*[(n, ["x/%d.py" % n]) for n in range(531, 536)]))
+    # Avoimia PR:ia tasan raja (RAJA_AVOIMIA, A1245: 10), ei kovakoodattua viitta: raja nousi #529:ssa ennen taman luokan mergea.
+    VIISI = staticmethod(avoimet(*[(n, ["x/%d.py" % n]) for n in range(531, 531 + sarjoitus.RAJA_AVOIMIA)]))
 
     def test_taustamaininta_ei_ohita_rajaa(self):
         t = self.T + " Taustaa: R6-ketjun palat odottavat PR:ien #531, #533 ja #535 yhdistamista."

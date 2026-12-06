@@ -100,6 +100,22 @@ class TarkkailuTesti(Pohja):
         self.assertEqual(self.aja(TARKKAILU_MALLI="deepseek-pro").returncode, 0)
         self.assertIn("--model deepseek-pro", kayttoloki.read_text())
 
+    def test_ajattelun_budjetti_rajataan_eika_env_tiedosto_ohita_sita(self):
+        # 26.11. ja 5.12.: laatu kaatui budjettiin 0,80 USD, koska Claude Coden oletusajattelu (31 999 tokenia/kutsu) vei
+        # tulostokeneista noin 9/10. Raja annetaan agentille MAX_THINKING_TOKENS-muuttujana.
+        loki = self.t / "ajattelu"
+        self.agentti_skripti(f'echo "${{MAX_THINKING_TOKENS:-puuttuu}}" > {loki}\necho \'{{"total_cost_usd": 0, "result": "ok"}}\'')
+        kirjoita(self.env_tiedosto, "KOE=1\nMAX_THINKING_TOKENS=31999\n")
+        r = self.aja(teema="laatu")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(loki.read_text().strip(), "2000")
+        r = self.aja(teema="laatu", YOJONO_PAKOTA="1", TARKKAILU_AJATTELU="0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(loki.read_text().strip(), "0")
+        for arvo in ("x", "-1", "1e4"):
+            with self.subTest(arvo=arvo):
+                self.assertEqual(self.aja(teema="laatu", TARKKAILU_AJATTELU=arvo).returncode, 2)
+
     def test_virheelliset_syotteet(self):
         self.agentti_skripti("echo '{}'")
         for kw in ({"teema": "tuntematon"}, {"teema": ""}, {"teema": "x" * 301}, {"repo": "../x"}, {"repo": ""},
