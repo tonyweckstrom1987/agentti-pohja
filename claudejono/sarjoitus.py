@@ -41,6 +41,9 @@ KOHDEREPO_RE = re.compile(r"(?im)^[\s>*#_-]*kohderepo\b[*_]*\s*:[ \t]*(.+)$")
 # tai "ei mitaan paitsi X" ole kielto, koska se tarkoittaa "muuta vain X:aa" (tarkastajan loydos #580).
 KIELTO_RE = re.compile(r"\b(?:ei|\u00e4l\u00e4|ala)\s+(?:saa\s+)?(?:muutoksia|muuttaa|muuteta|muuta|kosketa|koskea|koske)\b",
                        re.IGNORECASE)
+# Sivulauseen raja: pilkku tai sidesana, jota ei seuraa polku, koodinimi tai lainaus (silloin luettelo jatkuu).
+SIVULAUSE_RAJA_RE = re.compile(r"(?:,|;|\s(?:ja|vaan|mutta|sek\u00e4|seka|eli))\s+"
+                               r"(?![`'\"(]|[\w.-]*/|[\w-]+\.[A-Za-z0-9]{1,6}\b)", re.IGNORECASE)
 RAJAUS_RE = re.compile(r"\b(?:kuin|paitsi)\b", re.IGNORECASE)
 LAUSEEN_ALKU_RE = re.compile(r"(?:^|[:(;,*>#\u2013-]|\b(?:ja|mutta|vaan|eli)|\brajat)$", re.IGNORECASE)
 LAUSE_RAJA_RE = re.compile(r"(?<=[.!?;])\s+|\n")
@@ -51,16 +54,20 @@ def on_pr_tehtava(teksti):
     return bool(PR_TEHTAVA_RE.search(teksti or ""))
 
 
-def _ennen_kieltoa(lause):
-    """Lauseen osa ennen kieltoa: "Muuta X (ala muuta Y)" -> "Muuta X (". Kiellon jalkeiset polut eivat ole muutoksia.
-    Kiellon edella oleva polku ("X:aan ei muutoksia") jaa varovaisuuden vuoksi sarjoitukseen, samoin kaikki polut,
-    jos kielto ei ole lauseen alussa tai se on rajaus ("ala muuta muita kuin X")."""
+def _ilman_kieltoja(lause):
+    """Lause ilman kieltojen kohteita: "Ala muuta a/b.py:ta ja korjaa c/d.py" -> "... ja korjaa c/d.py". Kielto ulottuu
+    kieltosanasta sivulauseen loppuun: pilkku tai ja/vaan/mutta/seka, jota EI seuraa polku tai koodinimi (silloin
+    luettelo jatkuu: "ala muuta `a.py`, `b.py` tai c/d.py"). Kiellon edella oleva polku ("X:aan ei muutoksia") jaa
+    varovaisuuden vuoksi sarjoitukseen, samoin kaikki polut, jos kielto ei ole lauseen alussa tai se on rajaus
+    ("ala muuta muita kuin X"). Tarkastajan loydokset #580."""
     for osuma in KIELTO_RE.finditer(lause):
         if not LAUSEEN_ALKU_RE.search(lause[:osuma.start()].rstrip()):
             continue   # kuvaileva "ei muuta" kesken lauseen
-        if RAJAUS_RE.search(lause, osuma.end()):
-            return lause   # "muuta vain X": X on muutos
-        return lause[:osuma.start()]
+        loppu = SIVULAUSE_RAJA_RE.search(lause, osuma.end())
+        raja = loppu.start() if loppu else len(lause)
+        if RAJAUS_RE.search(lause, osuma.end(), raja):
+            continue   # "muuta vain X": X on muutos
+        return lause[:osuma.start()] + " " + _ilman_kieltoja(lause[raja:])
     return lause
 
 
@@ -68,7 +75,7 @@ def tehtavan_polut(teksti):
     """Tehtavan mainitsemat tiedostopolut (joukko). URL:t, absoluuttiset polut, docs-ulos/-polut ja kieltolauseet
     ohitetaan."""
     teksti = re.sub(r"https?://\S+", " ", teksti or "")
-    teksti = "\n".join(_ennen_kieltoa(l) for l in LAUSE_RAJA_RE.split(teksti))
+    teksti = "\n".join(_ilman_kieltoja(l) for l in LAUSE_RAJA_RE.split(teksti))
     polut = set(POLKU_RE.findall(teksti)) | set(NIMI_RE.findall(teksti))
     tulos = set()
     for p in polut:

@@ -64,6 +64,19 @@ class Polut(unittest.TestCase):
                                      "Muuta e/f.py ja ala muuta g/h.py:ta")
         self.assertEqual(p, {"e/f.py"})
 
+    def test_muutos_kiellon_jalkeen_sailyy(self):
+        # Tarkastajan loydos #580 (d9bb8ab): kielto ei saa pudottaa saman lauseen myohempia muutoksia.
+        tapaukset = {
+            "\u00c4l\u00e4 muuta claudejono/ajuri.py:t\u00e4 ja korjaa claudejono/laatu.py.": {"claudejono/laatu.py"},
+            "Ei muutoksia a/b.py:hyn, muuta c/d.py.": {"c/d.py"},
+            "Ala koske a/b.py:hyn vaan muuta c/d.py.": {"c/d.py"},
+            "Ala muuta `a/b.py`, `c/d.py` tai e/f.py ja korjaa g/h.py.": {"g/h.py"},
+            "Ala muuta tiedostoja a/b.py ja c/d.py; muuta e/f.py ja ala muuta g/h.py": {"e/f.py"},
+        }
+        for lause, odotettu in tapaukset.items():
+            with self.subTest(lause=lause):
+                self.assertEqual(sarjoitus.tehtavan_polut(lause), odotettu)
+
     def test_muutos_ennen_kieltoa_sailyy(self):
         p = sarjoitus.tehtavan_polut("Muuta `claudejono/laatu.py` (ala muuta claudejono/ajuri.py:ta). Rajat: ala koske a/b.py.")
         self.assertEqual(p, {"claudejono/laatu.py"})
