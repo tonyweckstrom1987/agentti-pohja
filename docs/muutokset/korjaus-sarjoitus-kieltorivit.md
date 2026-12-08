@@ -1,0 +1,1 @@
+- claudejono: PR-sarjoitus ei enää lue kieltolauseen polkuja muutoksiksi ("Ei muutoksia tiedostoon X", "Älä muuta X", "ei saa muuttaa X"; "ei muuta kuin X" on edelleen muutos). Syy: tehtävä 2026-12-08-09 odotti jonossa 5 h #578:n takana, koska sen Rajat-kohta kielsi muuttamasta `claudejono/ajuri.py`:tä, ja elonmerkki näytti jonon tyhjältä.

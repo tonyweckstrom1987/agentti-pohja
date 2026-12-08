@@ -31,6 +31,30 @@ class Polut(unittest.TestCase):
     def test_pisteella_loppuva_lause(self):
         self.assertEqual(sarjoitus.tehtavan_polut("Korjaa aivo/agentit/vartija.py."), {"aivo/agentit/vartija.py"})
 
+    def test_kieltolause_ei_ole_muutos(self):
+        # Vika 8.12.2026: tehtava 2026-12-08-09 odotti 5 h, koska Rajat-kohta kielsi muuttamasta ajuria.
+        teksti = ("Lisaa alikomento tiedostoon `agentti/github_luku.py`.\n## Rajat\n"
+                  "Vain GET. Ei muutoksia tiedostoon `claudejono/ajuri.py` (avoin muutos toisessa PR:ssa). "
+                  "\u00c4l\u00e4 muuta tiedostoa claudejono/kehote.md; ala koske `tools/x.sh`. Ei saa muuttaa a/b.py.")
+        self.assertEqual(sarjoitus.tehtavan_polut(teksti), {"agentti/github_luku.py"})
+
+    def test_ei_muuta_kuin_on_muutos(self):
+        p = sarjoitus.tehtavan_polut("Ei muuta kuin `claudejono/ajuri.py`. Muuta myos agentti/a.py.")
+        self.assertEqual(p, {"claudejono/ajuri.py", "agentti/a.py"})
+
+    def test_kieltolause_vain_omassa_lauseessaan(self):
+        p = sarjoitus.tehtavan_polut("Muuta claudejono/laatu.py. Ei muutoksia: claudejono/ajuri.py.\nTesti test/t.py.")
+        self.assertEqual(p, {"claudejono/laatu.py", "test/t.py"})
+
+    def test_muutos_ennen_kieltoa_sailyy(self):
+        p = sarjoitus.tehtavan_polut("Muuta `claudejono/laatu.py` (ala muuta claudejono/ajuri.py:ta). Rajat: ala koske a/b.py.")
+        self.assertEqual(p, {"claudejono/laatu.py"})
+
+    def test_kieltolause_ei_esta_tarkistuksessa(self):
+        teksti = TAVOITE + "PR: muuta agentti/github_luku.py. Ei muutoksia tiedostoon claudejono/ajuri.py."
+        syy, _ = sarjoitus.tarkista(teksti, avoimet((578, ["claudejono/ajuri.py"])), repot=("agentti-pohja",))
+        self.assertIsNone(syy)
+
     def test_repot(self):
         self.assertEqual(sarjoitus.tehtavan_repot("mcp-model-router: korjaa src/a.ts"), ["mcp-model-router"])
         self.assertEqual(sarjoitus.tehtavan_repot("korjaa claudejono/ajuri.py"), ["agentti-pohja"])

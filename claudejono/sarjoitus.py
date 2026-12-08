@@ -12,6 +12,8 @@ Saannot (tarkista()):
 Kohde: rivin `Kohderepo: <repo>` repot, jos rivi on (muut maininnat ovat silloin taustaa). Muuten tehtavassa
 nimetyt repot (OLETUS_REPOT); jos repoa ei nimeta mutta tehtava mainitsee polun, jonka hakemisto on
 agentti-pohjassa, OLETUS_REPO. Muut (esim. docs-repon koulu/-polut) eivat kuulu sarjoitukseen.
+Kieltolause ("Ei muutoksia tiedostoon X", "Ala muuta X:aa") ei ole muutos: sen polkuja ei lueta (vika 8.12.2026:
+tehtava 2026-12-08-09 odotti 5 h #578:n takana, koska Rajat-kohta kielsi muuttamasta claudejono/ajuri.py:ta).
 Sarjoitus koskee vain PR-tehtavia (teksti mainitsee PR:n) ja vain Claude-reittia (ajuri.aja).
 Lukuvirhe (verkko, raja, JSON) ei esta ajoa: sarjoitus on ruuhkan ehkaisy, ei turvaraja (PR-tyokalun omat rajat
 pysyvat). Virheesta kirjataan vain tyypin nimi.
@@ -34,6 +36,10 @@ OHITETUT_ALUT = ("docs-ulos/", "docs/muutokset/")   # docs-repoon menevat ja haa
 # Kohderepo-rivi rajaa sarjoituksen sen repoihin. Vika 4.12.2026: agentti-pohjan tehtava 2026-12-04-01 mainitsi
 # taustana routerin raportin, ja routerin 5/5 avointa PR:aa piti sen ODOTTAA-tilassa 3,5 h.
 KOHDEREPO_RE = re.compile(r"(?im)^[\s>*#_-]*kohderepo\b[*_]*\s*:[ \t]*(.+)$")
+# Kieltolause: lauseen osa kieltosanasta loppuun kieltaa muuttamasta. "ei muuta kuin X" tarkoittaa "vain X", joten se ei ole kielto.
+KIELTO_RE = re.compile(r"\b(?:ei|\u00e4l\u00e4|ala)\s+(?:saa\s+)?(?:muutoksia|muuttaa|muuteta|muuta(?!\s+kuin\b)|kosketa|koskea|koske)\b",
+                       re.IGNORECASE)
+LAUSE_RAJA_RE = re.compile(r"(?<=[.!?;])\s+|\n")
 VIITE_RE = re.compile(r"(?:#|\bPR(?::[a-z\u00e4\u00f6]+)?\s+#?|/pull/)(\d{1,6})\b", re.IGNORECASE)
 
 
@@ -41,9 +47,18 @@ def on_pr_tehtava(teksti):
     return bool(PR_TEHTAVA_RE.search(teksti or ""))
 
 
+def _ennen_kieltoa(lause):
+    """Lauseen osa ennen kieltosanaa: "Muuta X (ala muuta Y)" -> "Muuta X (". Kiellon jalkeiset polut eivat ole muutoksia.
+    Kiellon edella oleva polku ("X:aan ei muutoksia") jaa varovaisuuden vuoksi sarjoitukseen."""
+    osuma = KIELTO_RE.search(lause)
+    return lause[:osuma.start()] if osuma else lause
+
+
 def tehtavan_polut(teksti):
-    """Tehtavan mainitsemat tiedostopolut (joukko). URL:t, absoluuttiset polut ja docs-ulos/-polut ohitetaan."""
+    """Tehtavan mainitsemat tiedostopolut (joukko). URL:t, absoluuttiset polut, docs-ulos/-polut ja kieltolauseet
+    ohitetaan."""
     teksti = re.sub(r"https?://\S+", " ", teksti or "")
+    teksti = "\n".join(_ennen_kieltoa(l) for l in LAUSE_RAJA_RE.split(teksti))
     polut = set(POLKU_RE.findall(teksti)) | set(NIMI_RE.findall(teksti))
     tulos = set()
     for p in polut:
