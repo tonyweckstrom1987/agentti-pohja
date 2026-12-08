@@ -36,9 +36,13 @@ OHITETUT_ALUT = ("docs-ulos/", "docs/muutokset/")   # docs-repoon menevat ja haa
 # Kohderepo-rivi rajaa sarjoituksen sen repoihin. Vika 4.12.2026: agentti-pohjan tehtava 2026-12-04-01 mainitsi
 # taustana routerin raportin, ja routerin 5/5 avointa PR:aa piti sen ODOTTAA-tilassa 3,5 h.
 KOHDEREPO_RE = re.compile(r"(?im)^[\s>*#_-]*kohderepo\b[*_]*\s*:[ \t]*(.+)$")
-# Kieltolause: lauseen osa kieltosanasta loppuun kieltaa muuttamasta. "ei muuta kuin X" tarkoittaa "vain X", joten se ei ole kielto.
-KIELTO_RE = re.compile(r"\b(?:ei|\u00e4l\u00e4|ala)\s+(?:saa\s+)?(?:muutoksia|muuttaa|muuteta|muuta(?!\s+kuin\b)|kosketa|koskea|koske)\b",
+# Kieltolause: kasky, joka kieltaa muuttamasta ("Ei muutoksia tiedostoon X", "Ala muuta X:aa"). Kielto lasketaan vain
+# lauseen tai sivulauseen alussa (kuvaileva "korjaus ei muuta API:a" ei ole kasky), eika rajaus "ala muuta muita kuin X"
+# tai "ei mitaan paitsi X" ole kielto, koska se tarkoittaa "muuta vain X:aa" (tarkastajan loydos #580).
+KIELTO_RE = re.compile(r"\b(?:ei|\u00e4l\u00e4|ala)\s+(?:saa\s+)?(?:muutoksia|muuttaa|muuteta|muuta|kosketa|koskea|koske)\b",
                        re.IGNORECASE)
+RAJAUS_RE = re.compile(r"\b(?:kuin|paitsi)\b", re.IGNORECASE)
+LAUSEEN_ALKU_RE = re.compile(r"(?:^|[:(;,*>#\u2013-]|\b(?:ja|mutta|vaan|eli)|\brajat)$", re.IGNORECASE)
 LAUSE_RAJA_RE = re.compile(r"(?<=[.!?;])\s+|\n")
 VIITE_RE = re.compile(r"(?:#|\bPR(?::[a-z\u00e4\u00f6]+)?\s+#?|/pull/)(\d{1,6})\b", re.IGNORECASE)
 
@@ -48,10 +52,16 @@ def on_pr_tehtava(teksti):
 
 
 def _ennen_kieltoa(lause):
-    """Lauseen osa ennen kieltosanaa: "Muuta X (ala muuta Y)" -> "Muuta X (". Kiellon jalkeiset polut eivat ole muutoksia.
-    Kiellon edella oleva polku ("X:aan ei muutoksia") jaa varovaisuuden vuoksi sarjoitukseen."""
-    osuma = KIELTO_RE.search(lause)
-    return lause[:osuma.start()] if osuma else lause
+    """Lauseen osa ennen kieltoa: "Muuta X (ala muuta Y)" -> "Muuta X (". Kiellon jalkeiset polut eivat ole muutoksia.
+    Kiellon edella oleva polku ("X:aan ei muutoksia") jaa varovaisuuden vuoksi sarjoitukseen, samoin kaikki polut,
+    jos kielto ei ole lauseen alussa tai se on rajaus ("ala muuta muita kuin X")."""
+    for osuma in KIELTO_RE.finditer(lause):
+        if not LAUSEEN_ALKU_RE.search(lause[:osuma.start()].rstrip()):
+            continue   # kuvaileva "ei muuta" kesken lauseen
+        if RAJAUS_RE.search(lause, osuma.end()):
+            return lause   # "muuta vain X": X on muutos
+        return lause[:osuma.start()]
+    return lause
 
 
 def tehtavan_polut(teksti):
