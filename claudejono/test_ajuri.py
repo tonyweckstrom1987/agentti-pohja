@@ -304,6 +304,16 @@ class Tarkastus(unittest.TestCase):
         self.assertNotIn("rajataan (1) korjauksiin", teksti)
         self.assertNotIn("Ala ehdota muuta", teksti)
 
+    def test_suunnittelu_sarjoitusohje_vastaa_ajuria(self):
+        """Regressio 10.12.2026: ohje kertoi PR-rajaksi 5, vaikka sarjoitus.RAJA_AVOIMIA on 10 (A1245), eika varoittanut,
+        etta taustatiedoksi mainittu avoimen PR:n polku pitaa tehtavan jonossa (8.12. ja 10.12. jono seisoi)."""
+        from claudejono import sarjoitus
+        teksti = (Path(ajuri.__file__).parent / "suunnittelu.md").read_text(encoding="utf-8")
+        osio = teksti[teksti.index("PR-SARJOITUS"):].split("\n", 1)[0]
+        self.assertIn(f"{sarjoitus.RAJA_AVOIMIA} tai enemman avoimia PR:ia", osio)
+        self.assertIn("ala mainitse", osio)
+        self.assertIn("PR #N:n tiedosto", osio)
+
     def test_todennus_riittaa_valmis_kun_lauseessa(self):
         """Regressio: jonon oikeat tehtavat (4.11.) vaativat todennuksen Valmis kun -lauseessa ("rivi Todennettu kaytossa: miten"),
         ei omalla Todennus-rivillaan. Ilman tata tarkastus hylkaisi koko jonon."""
