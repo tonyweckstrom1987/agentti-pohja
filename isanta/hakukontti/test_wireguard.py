@@ -132,8 +132,8 @@ SIM_ASETUKSET = ("SILTA=vmbr0\nTALLENNUS=konttilevy\nSISASILTA=vmbr3\nIP122=198.
                  "LAHIVERKOT=198.51.100.0/24\n")
 
 
-def isanta_taulu(palvelin="203.0.113.10", portti=51820):
-    return wg.tayta_isanta(lue("isanta-nat.nft.mall"), wg.lue_asetukset(SIM_ASETUKSET), palvelin, portti,
+def isanta_taulu(palvelin="203.0.113.10", portti=51820, asetukset=SIM_ASETUKSET):
+    return wg.tayta_isanta(lue("isanta-nat.nft.mall"), wg.lue_asetukset(asetukset), palvelin, portti,
                            wg.kielletyt4(lue("nftables.conf")))
 
 
@@ -141,7 +141,8 @@ class IsantaPohjaTesti(unittest.TestCase):
     def test_paikkamerkit_ja_ei_osoitteita(self):
         mall = lue("isanta-nat.nft.mall")
         self.assertEqual(set(re.findall(r"%([A-Z0-9_]+)%", mall)),
-                         {"SILTA", "SISASILTA", "IP122", "IP123", "WG_PALVELIN", "WG_PORTTI", "KIELLETYT4"})
+                         {"SILTA", "SISASILTA", "IP122", "IP123", "WG_PALVELIN", "WG_PORTTI", "KIELLETYT4", "IPOC",
+                          "OCSILTA"})
         # Ainoa kirjoitettu osoite on asennusaikainen julkinen nimipalvelin.
         self.assertEqual(re.findall(r"\b\d+\.\d+\.\d+\.\d+\b", "\n".join(aktiiviset(mall))), ["9.9.9.9"])
 
@@ -211,6 +212,22 @@ class IsantaOpenClawTesti(unittest.TestCase):
         mukana = self.taulu(SIM_ASETUKSET_OC)
         self.assertEqual([r for r in aktiiviset(mukana) if "8891" not in r], aktiiviset(ilman))
 
+    def test_openclaw_vain_8891_ja_vastaukset(self):
+        rivit = aktiiviset(self.taulu(SIM_ASETUKSET_OC))
+        oc = [r for r in rivit if "vmbr8" in r or "198.18.8.2" in r]
+        self.assertEqual(oc, [
+            'iifname "vmbr8" oifname "vmbr3" ip saddr 198.18.8.2 ip daddr 198.18.0.3 tcp dport 8891 ct state new '
+            'accept comment "OpenClaw vain hakuvalittajan porttiin 8891"',
+            'iifname "vmbr3" oifname "vmbr8" ip saddr 198.18.0.3 ip daddr 198.18.8.2 tcp sport 8891 ct state '
+            'established accept comment "vastaukset OpenClaw-kontille"'])
+        # Sallinta sillalle on ennen siltaan menevan liikenteen yleista estoa, vastaus ennen sillan ulosmenon estoa.
+        self.assertLess(rivit.index(oc[0]), next(i for i, r in enumerate(rivit) if "ei muita uusia yhteyksia" in r))
+        self.assertLess(rivit.index(oc[1]), next(i for i, r in enumerate(rivit) if "muu sillasta ulos" in r))
+        # Aivon portti 8890 sallitaan edelleen vain kontille 122.
+        self.assertEqual([r for r in rivit if "8890" in r and r.endswith('hakuvalittajaan"')],
+                         ['iifname "vmbr3" oifname "vmbr3" ip saddr 198.18.0.2 ip daddr 198.18.0.3 tcp dport 8890 '
+                          'accept comment "sillan sisalla vain 122 hakuvalittajaan"'])
+
     def test_puolikas_tai_virheellinen_asetus_hylataan(self):
         for lisa, koodi in (("IPOC=198.18.8.2\n", "asetus_puuttuu_OCSILTA"),
                             ("OCSILTA=vmbr8\n", "asetus_puuttuu_IPOC"),
@@ -243,6 +260,7 @@ class IsantaOpenClawTesti(unittest.TestCase):
                 self.assertEqual(rc, 0, argv)
                 tulosteet.append(o.getvalue())
         self.assertEqual(tulosteet[0], tulosteet[1])
+        self.assertIn("tcp dport 8891", tulosteet[1])
 
     def test_osoitetiedoston_virheet(self):
         for teksti, koodi in (("define WG_PORTTI = 51820\n", "nft_maaritys_puuttuu"),
@@ -254,6 +272,16 @@ class IsantaOpenClawTesti(unittest.TestCase):
                 wg.lue_nft_maaritykset(teksti)
             self.assertEqual(k.exception.args[0], koodi, teksti)
         self.assertEqual(wg.lue_nft_maaritykset("define CT122 = x\n" + wg.nft_maaritykset(JULKINEN, 1)), (JULKINEN, 1))
+
+    @unittest.skipUnless(nft_ohjelma(), "nft tai unshare -rn ei kaytettavissa")
+    def test_nft_c_hyvaksyy_openclaw_taulun(self):
+        with tempfile.TemporaryDirectory() as d:
+            polku = os.path.join(d, "isanta.nft")
+            with open(polku, "w", encoding="utf-8") as f:
+                f.write(self.taulu(SIM_ASETUKSET_OC))
+            r = subprocess.run(["unshare", "-rn", nft_ohjelma(), "-c", "-f", polku], capture_output=True, text=True,
+                               timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
 
 
 def yksikko(nimi):
@@ -334,10 +362,10 @@ class KerrosSimulaatioTesti(unittest.TestCase):
         lan, ts_isanta, ts_vertainen = ip4(192, 168, 77, 1), ip4(100, 100, 0, 1), ip4(100, 100, 0, 2)
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "isanta.nft"), "w", encoding="utf-8") as f:
-                f.write(isanta_taulu())
+                f.write(isanta_taulu(asetukset=SIM_ASETUKSET + "IPOC=198.18.8.2\nOCSILTA=vmbr8\n"))
             osoitteet = os.path.join(d, "osoitteet.nft")
             with open(osoitteet, "w", encoding="utf-8") as f:
-                f.write("define CT122 = 198.18.0.2\ndefine LAHIVERKOT4 = { 198.51.100.0/24 }\n"
+                f.write("define CT122 = 198.18.0.2\ndefine CT126 = 198.18.8.2\ndefine LAHIVERKOT4 = { 198.51.100.0/24 }\n"
                         + wg.nft_maaritykset("203.0.113.10", 51820))
             with open(os.path.join(d, "kontti.nft"), "w", encoding="utf-8") as f:
                 f.write(kontin_saannot(osoitteet))
@@ -411,6 +439,17 @@ class KerrosSimulaatioTesti(unittest.TestCase):
         # Uudet yhteydet estyvat kontissa, vaikka isanta sallisi asennusaikaisen liikenteen.
         self.assertEqual(self.tulos("B_wg0_alhaalla_tcp"), "ESTO timeout")
         self.assertEqual(self.tulos("B_wg0_alhaalla_dns"), "ESTO PermissionError")
+
+    def test_openclaw_vain_8891_ja_vain_reitin_kanssa(self):
+        # A1284: wg-quick vie oletusreitin wg0:aan, joten ilman omaa reittia vastaus kontille 126 pudotetaan.
+        self.assertEqual(self.tulos("C_8891_ilman_reittia"), "ESTO timeout")
+        self.assertEqual(self.tulos("C_8891"), "OK")
+        self.assertEqual(self.tulos("C_8891_lahettaja"), "1")  # ilman NAT:ia; ilman reittia kattely ei valmistunut
+        self.assertEqual(self.tulos("C_8890"), "ESTO timeout")            # Aivon portti ei avaudu kontille 126
+        self.assertEqual(self.tulos("C_8890_perilla"), "0")
+        self.assertEqual(self.tulos("C_22"), "ESTO timeout")
+        self.assertEqual(self.tulos("C_hakukontista_126"), "ESTO timeout")
+        self.assertEqual(self.tulos("C_126_perilla"), "0")
 
 
 if __name__ == "__main__":
