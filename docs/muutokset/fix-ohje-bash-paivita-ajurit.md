@@ -1,0 +1,1 @@
+- docs/agenttidata: paivita-ajurit.sh ajetaan `bash`-etuliitteellä, koska tiedosto on 644 CT115:llä (Tonyn ajo 11.12. antoi Permission denied).
