@@ -182,7 +182,7 @@ Koodin pitää olla `/opt/agentti-pohja`ssa. Kun tämä PR on yhdistetty, päivi
 
 ```
 pct enter 115
-/opt/agentti-pohja/isanta/paivita-ajurit.sh --kuiva
+bash /opt/agentti-pohja/isanta/paivita-ajurit.sh --kuiva
 ```
 
 Odotettu:
@@ -190,7 +190,7 @@ Odotettu:
 kuiva-ajo kertoo, että päivitys onnistuisi; jos ei, kerro ennen jatkoa
 ```
 
-Ajon jälkeen (ilman `--kuiva`) tarkista, että moduuli löytyy:
+Ajon jälkeen (`bash /opt/agentti-pohja/isanta/paivita-ajurit.sh` ilman `--kuiva`; tiedosto on 644, joten `bash` tarvitaan) tarkista, että moduuli löytyy:
 
 ```
 test -f /opt/agentti-pohja/agentti/docs_vienti.py && echo moduuli-ok
