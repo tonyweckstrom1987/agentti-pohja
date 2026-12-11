@@ -551,6 +551,9 @@ class PaivitaAjuritTesti(unittest.TestCase):
         polku = self.tmp / "asetukset.env"
         if sisalto is not None:
             polku.write_text(sisalto)
+        return self.koepaiva_polku(polku)
+
+    def koepaiva_polku(self, polku):
         r = self.aja("--kuiva", PAIVITA_ASETUKSET=str(polku))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue(self.loppurivi(r).startswith("OK: "), self.loppurivi(r))   # koepaivarivi ei ole loppurivi
@@ -575,7 +578,18 @@ class PaivitaAjuritTesti(unittest.TestCase):
         self.assertEqual(len(rivit), 1); self.assertTrue(rivit[0].startswith("koepaiva: VIRHEELLINEN")); self.assertNotIn("salainen-arvo-123", ulos)
 
     def test_koepaiva_tiedostoa_ei_ole(self):
-        self.assertEqual(self.koepaiva(None)[1], ["koepaiva: EI LUETTAVISSA"])
+        # 11.12.2026: CT115:ssa tiedostoa ei ole, ja vanha teksti "EI LUETTAVISSA" luettiin oikeusvirheeksi.
+        self.assertEqual(self.koepaiva(None)[1], ["koepaiva: PUUTTUU (asetustiedostoa ei ole)"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root lukee tiedoston oikeuksista riippumatta")
+    def test_koepaiva_tiedosto_on_mutta_ei_luettavissa(self):
+        polku = self.tmp / "asetukset.env"
+        polku.write_text("CLAUDEJONO_KOEPAIVA=2026-11-20\n"); polku.chmod(0)
+        try:
+            ulos, rivit = self.koepaiva_polku(polku)
+        finally:
+            polku.chmod(0o600)
+        self.assertEqual(rivit, ["koepaiva: EI LUETTAVISSA (tiedosto on, lukuoikeus puuttuu)"]); self.assertNotIn("2026-11-20", ulos)
 
     # ---- peruutus --------------------------------------------------------------------
     def test_peruuta_palauttaa_viimeisimman_ajon_varmuuskopiot(self):
