@@ -1067,6 +1067,54 @@ def pull_rebase(repo, check=True):
         return r
 
 
+def _tulospolku(suht):
+    osat = suht.split("/")
+    return len(osat) == 3 and osat[0] == JONO and osat[1] == "tulokset" and kelvollinen_nimi(osat[2])
+
+
+def pura_tulosristiriita(repo):
+    """Vika 8.12. ja 11.12.2026: toinen kirjoittaja (pilvi-Claude, KORVATTU-merkinta) kirjoitti saman tehtavan tuloksen,
+    kun kaista viela ajoi sita. Paikallinen tulos-commit ei enaa rebasaannu, joten jokainen ajo kaatui RebaseRistiriitaan
+    ja jono seisoi tunteja ilman elonmerkkia. Puretaan VAIN, kun kaikki pushaamattomat muutokset ovat uusia
+    tulokset/-tiedostoja ja tyopuu on puhdas: etapuolen olemassa oleva tulos voittaa (paikallinen versio sailyy viitteessa
+    TALTEEN/<sha>), muut paikalliset tulokset kirjoitetaan uudelleen etakarjen paalle. Muuten ei tehda mitaan (None).
+    Palauttaa (pudotetut polut, talteen-viite)."""
+    with git_lukko(Path(repo).parent):
+        peru_vanha_rebase(repo)
+        if git(repo, "status", "--porcelain", check=False).stdout.strip():
+            return None
+        if git(repo, "fetch", "-q", "origin", "main", check=False).returncode != 0:
+            return None
+        eta = git(repo, "rev-parse", "FETCH_HEAD").stdout.strip()
+        if not git(repo, "rev-list", "-1", f"{eta}..HEAD").stdout.strip():
+            return None
+        pohja = git(repo, "merge-base", eta, "HEAD", check=False).stdout.strip()
+        if not pohja:
+            return None
+        muutokset = [r.split("\t") for r in git(repo, "diff", "--name-status", "--no-renames", pohja, "HEAD").stdout.splitlines() if r]
+        if not muutokset or any(len(m) != 2 or m[0] != "A" or not _tulospolku(m[1]) for m in muutokset):
+            return None
+        pudotetut, sailytetyt = [], {}
+        for _laji, polku in muutokset:
+            if git(repo, "cat-file", "-e", f"{eta}:{polku}", check=False).returncode == 0:
+                pudotetut.append(polku)
+            else:
+                sailytetyt[polku] = git(repo, "show", f"HEAD:{polku}").stdout
+        if not pudotetut:
+            return None   # ristiriita ei johdu tuloksista: jatetaan Tonylle
+        sha = git(repo, "rev-parse", "HEAD").stdout.strip()
+        viite = f"{TALTEEN}/{sha}"
+        git(repo, "update-ref", viite, sha)
+        git(repo, "reset", "-q", "--hard", eta)
+        if sailytetyt:
+            for polku, sisalto in sailytetyt.items():
+                (Path(repo) / polku).write_text(sisalto, encoding="utf-8")
+            git(repo, "add", "--", *sailytetyt)
+            git(repo, "commit", "-q", "-m", "claude-jono: tulokset palautettu tulosristiriidan jalkeen")
+            _tyonna(repo)
+        return pudotetut, viite
+
+
 AUTO_MAX_PAIVA = 60     # Tonyn paatos A1008 18.11.2026: itse keksittyja tehtavia enintaan 60 / vrk (30.10.: 6 -> 30, 18.11.: 30 -> 60; koodi on laki)
 AUTO_PER_AJO = 5   # Tonyn paatos 14.11.2026 A961: 2 -> 5, jotta jono ei tyhjene kahden tehtavan valein
 AUTO_NIMI_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
@@ -2074,7 +2122,21 @@ def main(argv=None):
         except Exception:
             laheta_telegram = None
         try:
-            viesti = aja(repo, tyohak, laheta=laheta_telegram, kaista=a.kaista, aivo_arvioija=aivo_arvioija())
+            try:
+                viesti = aja(repo, tyohak, laheta=laheta_telegram, kaista=a.kaista, aivo_arvioija=aivo_arvioija())
+            except RebaseRistiriita:
+                purku = pura_tulosristiriita(repo)
+                if not purku:
+                    raise
+                ilmoitus = (f"claude-jono: tulosristiriita purettu, etapuolen tulos voitti: {', '.join(Path(p).name for p in purku[0])}. "
+                            f"Kaistan oma versio talteen: git -C {repo} show {purku[1]}")
+                print(ilmoitus, file=sys.stderr, flush=True)
+                if laheta_telegram:
+                    try:
+                        laheta_telegram(ilmoitus)
+                    except Exception:
+                        pass
+                viesti = aja(repo, tyohak, laheta=laheta_telegram, kaista=a.kaista, aivo_arvioija=aivo_arvioija())
             print(viesti)
             if a.kaista == 1 and isinstance(viesti, str) and viesti.startswith("jono"):
                 elonmerkki(repo, viesti)   # hiljainen jono: ulkoinen valvoja nakee, etta palvelin on paalla

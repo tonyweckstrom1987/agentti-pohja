@@ -2291,17 +2291,76 @@ class KeskenJaanytRebase(Pohja):
         self.assertEhja()
 
     def test_paaohjelman_ajo_ja_toipuminen(self):
+        """Muu kuin tulosten ristiriita (tassa tonylle.md) jaa Tonylle: ajo kaatuu, kunnes ristiriita poistetaan."""
+        self.TULOS = f"{ajuri.JONO}/{ajuri.TONYLLE}"
         self.ristiriita()
         for _ in range(2):   # toinenkin ajo nakee varsinaisen ristiriidan, ei "unmerged files" -jumia
             koodi, _ulos, virhe = self.main("ajo")
             self.assertEqual(koodi, 1)
             self.assertNotIn("unmerged files", virhe)
+            self.assertNotIn("purettu", virhe)
             self.assertEhja()
         self.poista_ristiriita()
         koodi, ulos, _virhe = self.main("ajo")
         self.assertEqual((koodi, ulos.strip()), (0, "jono tyhja"))
         self.assertEhja()
         self.assertIn("poista toinen tulos", git_ulos(self.repo, "log", "--format=%s").splitlines())
+
+    # --- tulosristiriidan purku (vika 11.12.2026: KORVATTU-merkinta ja kaistan oma tulos samasta tehtavasta)
+
+    def assertPurettu(self, virhe):
+        self.assertIn("tulosristiriita purettu", virhe)
+        self.assertFalse(self.kesken())
+        self.assertEqual(git_ulos(self.repo, "status", "--porcelain"), "")
+        self.assertEqual((self.repo / self.TULOS).read_text(), "toinen\n")   # etapuolen tulos voittaa
+        viitteet = git_ulos(self.repo, "for-each-ref", "--format=%(refname)", "refs/claude-jono/talteen").splitlines()
+        self.assertEqual(len(viitteet), 1)
+        self.assertEqual(git_ulos(self.repo, "show", f"{viitteet[0]}:{self.TULOS}"), "oma")   # oma versio ei katoa
+        self.assertIn(viitteet[0], virhe)
+
+    def test_paaohjelman_ajo_purkaa_tulosristiriidan(self):
+        self.ristiriita()
+        koodi, ulos, virhe = self.main("ajo")
+        self.assertEqual((koodi, ulos.strip()), (0, "jono tyhja"))
+        self.assertPurettu(virhe)
+        self.assertEqual(git_ulos(self.repo, "rev-parse", "HEAD"), git_ulos(self.origin, "rev-parse", "main"))
+        koodi, ulos, virhe = self.main("ajo")   # toinen ajo: ei purettavaa, ei uutta viitetta
+        self.assertEqual((koodi, ulos.strip(), "purettu" in virhe), (0, "jono tyhja", False))
+
+    def test_purku_sailyttaa_ja_pushaa_muut_omat_tulokset(self):
+        self.ristiriita()
+        muu = f"{ajuri.JONO}/tulokset/2026-12-11-15-y.md"
+        (self.repo / muu).write_text("y\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "tulos y")
+        koodi, _ulos, virhe = self.main("ajo")
+        self.assertEqual(koodi, 0)
+        self.assertPurettu(virhe)
+        self.assertEqual(git_ulos(self.origin, "show", f"main:{muu}"), "y")
+        self.assertEqual(git_ulos(self.repo, "rev-parse", "HEAD"), git_ulos(self.origin, "rev-parse", "main"))
+
+    def test_purku_ei_koske_jos_omissa_muutoksissa_muuta_kuin_tuloksia(self):
+        self.ristiriita()
+        (self.repo / "README.md").write_text("muutettu\n")
+        git(self.repo, "commit", "-q", "-am", "readme")
+        ennen = git_ulos(self.repo, "rev-parse", "HEAD")
+        self.assertIsNone(ajuri.pura_tulosristiriita(self.repo))
+        self.assertEqual(git_ulos(self.repo, "rev-parse", "HEAD"), ennen)
+        koodi, _ulos, virhe = self.main("ajo")
+        self.assertEqual(koodi, 1)
+        self.assertNotIn("purettu", virhe)
+
+    def test_purku_ei_koske_likaiseen_tyopuuhun(self):
+        self.ristiriita()
+        (self.repo / "keskenerainen.md").write_text("x\n")
+        ennen = git_ulos(self.repo, "rev-parse", "HEAD")
+        self.assertIsNone(ajuri.pura_tulosristiriita(self.repo))
+        self.assertEqual(git_ulos(self.repo, "rev-parse", "HEAD"), ennen)
+        self.assertTrue((self.repo / "keskenerainen.md").exists())
+
+    def test_purku_ei_tee_mitaan_ilman_omia_committeja(self):
+        self.assertIsNone(ajuri.pura_tulosristiriita(self.repo))
+        self.assertEqual(git_ulos(self.repo, "for-each-ref", "refs/claude-jono/talteen"), "")
 
     def test_paaohjelman_seuraava_perutaan(self):
         self.ristiriita()
