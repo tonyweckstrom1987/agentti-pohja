@@ -1,0 +1,1 @@
+- claudejono: PR-sarjoituksen (A1174) pysäyttämästä tehtävästä lähtee yksi Telegram-viesti syineen, kun se on odottanut yli 2 h (aiemmin syy näkyi vain journalissa; 11.12.2026 tehtävä 12-11-07 odotti #585:ta noin 5 h). Tila `sarjoitusilmoitukset.json` tilahakemistossa; viesti kerran per tehtävä.

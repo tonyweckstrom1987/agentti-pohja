@@ -482,6 +482,70 @@ def varoita_kelvottomista(repo, tila, laheta):
     return uudet
 
 
+SARJOITUSILMOITUKSET = "sarjoitusilmoitukset.json"
+
+
+def _tekemattomat_nimet(repo):
+    """tehtavat/-kansion nimet, joilla ei ole tulosta (ei tarkistuksia eika gitia: kevyt luku sarjoitusilmoitukselle)."""
+    teht, tul = Path(repo) / JONO / "tehtavat", Path(repo) / JONO / "tulokset"
+    try:
+        return [p.name for p in teht.iterdir() if not (tul / p.name).exists()]
+    except OSError:
+        return []
+
+
+SARJOITUS_ILMOITUS_S = 2 * 3600   # sama raja kuin ulkoisen valvojan "uusin tulos yli 2 h" (vika 11.12.2026: 12-11-07 odotti #585:ta noin 5 h)
+
+
+def ilmoita_sarjoitetuista(tila, sarjoitetut, laheta, nyt=None, raja_s=SARJOITUS_ILMOITUS_S, avoimet=()):
+    """Sarjoituksen (A1174) pysayttama tehtava nakyy muuten vain journalissa. Kun sama tehtava on odottanut yli raja_s,
+    lahetetaan yksi viesti syineen (esim. "#585 muuttaa jo tiedostoa X"), jotta Tony voi yhdistaa tai sulkea esteen.
+    Tila: nimi -> {"eka": ensimmainen havainto, "ilmoitettu": bool}. avoimet = jonon tekemattomien nimet: niiden vanha
+    tila sailyy, vaikka tehtavaa ei tutkittu talla kierroksella (valinta pysahtyy ensimmaiseen ajettavaan); muut karsitaan.
+    Ei koskaan kaada jonoa: tilatiedoston tai lahetyksen virhe tarkoittaa vain, etta viesti voi viivastya tai toistua.
+    Palauttaa nimet, joista ilmoitettiin."""
+    nyt = time.time() if nyt is None else nyt
+    polku = Path(tila) / SARJOITUSILMOITUKSET
+    try:
+        vanha = json.loads(polku.read_text())
+        if not isinstance(vanha, dict):
+            vanha = {}
+    except (OSError, ValueError, TypeError):
+        vanha = {}
+    uusi, ilmoitettavat = {}, []
+    for nimi in set(avoimet):
+        if isinstance(vanha.get(nimi), dict):
+            uusi[nimi] = vanha[nimi]
+    for nimi, syy in sarjoitetut:
+        e = vanha.get(nimi) if isinstance(vanha.get(nimi), dict) else {}
+        eka = e.get("eka") if isinstance(e.get("eka"), (int, float)) else nyt
+        ilmoitettu = e.get("ilmoitettu") is True
+        uusi[nimi] = {"eka": eka, "ilmoitettu": ilmoitettu}
+        if not ilmoitettu and nyt - eka >= raja_s:
+            ilmoitettavat.append((nimi, syy, eka))
+    lahetetyt = []
+    if ilmoitettavat and laheta:
+        rivit = [f"- {_siisti(n, 80)} ({int((nyt - eka) // 3600)} h): {_siisti(syy, 200)}" for n, syy, eka in ilmoitettavat[:5]]
+        teksti = ("claude-jono: tehtava odottaa PR-sarjoitusta (A1174) yli "
+                  f"{raja_s // 3600} h. Yhdista tai sulje esteena oleva PR, niin tehtava lahtee ajoon:\n" + "\n".join(rivit)
+                  + ("" if len(ilmoitettavat) <= 5 else f"\n(+{len(ilmoitettavat) - 5})"))
+        try:
+            lahti = laheta(teksti)
+        except Exception as virhe:   # ilmoituskanavan vika ei saa estaa jonoa (kuten varoita_kelvottomista)
+            print(f"ilmoita_sarjoitetuista: lahetys epaonnistui ({type(virhe).__name__})", file=sys.stderr)
+            lahti = False
+        if lahti is not False:
+            for n, _, _ in ilmoitettavat:
+                uusi[n]["ilmoitettu"] = True
+                lahetetyt.append(n)
+    if uusi != vanha:
+        try:
+            polku.write_text(json.dumps(uusi, sort_keys=True))
+        except OSError:
+            pass
+    return lahetetyt
+
+
 def kirjaa_hylkaystulos(repo, tila, polku, peruste, hylatyt=None):
     """Tavoiteportin hylkays nakyviin: tulostiedosto `- Tila: EPAONNISTUI` + syy, kerran per tehtava (olemassa olevaa tulosta ei
     ylikirjoiteta, ja tulos poistaa tehtavan jonosta). Tehtavaa ei ajeta. Kirjattu polku lisataan listaan `hylatyt` julkaisua varten."""
@@ -1883,6 +1947,7 @@ def aja(repo, tyohak, env=None, suorita=subprocess.run, laheta=None, kaista=1, l
         # Odottavat PR-tehtavat (A1174) eivat pysayta muuta jonoa: rivit journaliin, ja muu kulku (myos suunnittelu) jatkuu.
         for nimi, syy in sarjoitetut:
             print(f"claude-jono: {nimi} ODOTTAA (sarjoitus A1174: {syy})", file=sys.stderr)
+        ilmoita_sarjoitetuista(tila, sarjoitetut, laheta, avoimet=_tekemattomat_nimet(repo))   # yli 2 h odottanut nakyviin Tonylle (kerran per tehtava)
         suunnittelu = False
         if t is None:
             if hylkaysviestit and not ohitettu:
