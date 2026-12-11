@@ -136,13 +136,15 @@ palautuksen_tila() {                    # yksi rivi: mika palautui ja mika ei
 # Viimeinen asetus voittaa (kuten systemd). Arvo tulostetaan vain, jos se on ISO-paivamaara; muuten ei lainkaan.
 koepaiva_rivi() {
   local rivi arvo="" luettu=0
-  if [ -r "$ASETUKSET" ]; then
+  if [ ! -e "$ASETUKSET" ]; then          # CT115:ssa tavallinen tila: koepaivaa ei ole asetettu lainkaan
+    echo "koepaiva: PUUTTUU (asetustiedostoa ei ole)"; return 0
+  elif [ -r "$ASETUKSET" ]; then
     while IFS= read -r rivi || [ -n "$rivi" ]; do
       rivi=${rivi#"${rivi%%[![:space:]]*}"}; rivi=${rivi#export }
       case "$rivi" in CLAUDEJONO_KOEPAIVA=*) arvo=${rivi#CLAUDEJONO_KOEPAIVA=}; luettu=1 ;; esac
     done < "$ASETUKSET"
   else
-    echo "koepaiva: EI LUETTAVISSA"; return 0
+    echo "koepaiva: EI LUETTAVISSA (tiedosto on, lukuoikeus puuttuu)"; return 0
   fi
   arvo=${arvo%"${arvo##*[![:space:]]}"}; arvo=${arvo#[\"\']}; arvo=${arvo%[\"\']}
   if [ "$luettu" = 0 ] || [ -z "$arvo" ]; then echo "koepaiva: PUUTTUU"

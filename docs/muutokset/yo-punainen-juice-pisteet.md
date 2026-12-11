@@ -1,0 +1,1 @@
+- punainen: Juice Shopin objektiivinen pistelaskuri (punainen/juice_pisteet.py). Vertaa kahta GET /api/Challenges -tilannekuvaa ja tulostaa uudet ratkaisut vaikeustasoittain ja kategorioittain JSONina; hylkää nollatun kohteen, eri haastejoukon ja rikkinäisen syötteen paluukoodilla 2. Pisteet tulevat kohteen rajapinnasta, ei mallin väitteestä.

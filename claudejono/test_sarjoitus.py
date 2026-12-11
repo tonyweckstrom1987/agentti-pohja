@@ -312,3 +312,58 @@ class Jatkoviite(unittest.TestCase):
         t = self.T + " Vrt. PR #505, joka odottaa yhdistamista."
         syy, _ = sarjoitus.tarkista(t, avoimet((505, ["claudejono/ajuri.py"])))
         self.assertIn("agentti-pohja#505", syy)
+
+
+class OdotusIlmoitus(Pohja):
+    """Vika 11.12.2026: tehtava 12-11-07 odotti #585:ta noin 5 h, ja syy nakyi vain journalissa."""
+
+    SARJ = [("2026-12-11-07-a.md", "agentti-pohja#585 muuttaa jo tiedostoa docs/x.md: jatka sita PR:aa")]
+
+    def test_ilmoittaa_kerran_vasta_rajan_jalkeen(self):
+        viestit = []
+        self.assertEqual(ajuri.ilmoita_sarjoitetuista(self.tmp, self.SARJ, viestit.append, nyt=1000), [])
+        self.assertEqual(ajuri.ilmoita_sarjoitetuista(self.tmp, self.SARJ, viestit.append, nyt=1000 + 7199), [])
+        self.assertEqual(viestit, [])
+        self.assertEqual(ajuri.ilmoita_sarjoitetuista(self.tmp, self.SARJ, viestit.append, nyt=1000 + 7200),
+                         ["2026-12-11-07-a.md"])
+        self.assertEqual(len(viestit), 1)
+        self.assertIn("agentti-pohja#585", viestit[0])
+        self.assertIn("(2 h)", viestit[0])
+        self.assertEqual(ajuri.ilmoita_sarjoitetuista(self.tmp, self.SARJ, viestit.append, nyt=1000 + 99999), [])
+        self.assertEqual(len(viestit), 1)
+
+    def test_poistunut_karsitaan_ja_avoin_sailyy(self):
+        ajuri.ilmoita_sarjoitetuista(self.tmp, self.SARJ, None, nyt=1000)
+        # Kierros, jolla tehtavaa ei tutkittu (toinen ajettiin ensin), mutta se on yha jonossa: ajastin ei nollaannu.
+        ajuri.ilmoita_sarjoitetuista(self.tmp, [], None, nyt=2000, avoimet=["2026-12-11-07-a.md"])
+        viestit = []
+        self.assertEqual(ajuri.ilmoita_sarjoitetuista(self.tmp, self.SARJ, viestit.append, nyt=1000 + 7200),
+                         ["2026-12-11-07-a.md"])
+        # Tehtava poistui jonosta (tulos kirjoitettu): tila karsitaan, ja uusi odotus alkaa alusta.
+        ajuri.ilmoita_sarjoitetuista(self.tmp, [], None, nyt=9000, avoimet=[])
+        self.assertEqual(json.loads((self.tmp / ajuri.SARJOITUSILMOITUKSET).read_text()), {})
+
+    def test_lahetysvirhe_ja_rikkinainen_tila_eivat_kaada(self):
+        (self.tmp / ajuri.SARJOITUSILMOITUKSET).write_text("[rikki")
+        ajuri.ilmoita_sarjoitetuista(self.tmp, self.SARJ, None, nyt=0)
+
+        def rikki(_):
+            raise OSError("verkko alhaalla")
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(ajuri.ilmoita_sarjoitetuista(self.tmp, self.SARJ, rikki, nyt=7200), [])
+        self.assertEqual(ajuri.ilmoita_sarjoitetuista(self.tmp, self.SARJ, lambda _: False, nyt=7200), [])
+        viestit = []   # epaonnistunut lahetys yritetaan uudelleen
+        self.assertEqual(len(ajuri.ilmoita_sarjoitetuista(self.tmp, self.SARJ, viestit.append, nyt=7300)), 1)
+
+    def test_aja_ilmoittaa_pitkaan_odottaneesta(self):
+        self.lisaa_tehtava("2026-12-01-01-a.md", TAVOITE + "Korjaa `claudejono/ajuri.py`. Yksi PR.\n" + KELVOLLINEN, raaka=True)
+        ajuri.SARJOITUS_AVOIMET = avoimet((505, ["claudejono/ajuri.py"]))
+        (self.tmp / ajuri.SARJOITUSILMOITUKSET).write_text(json.dumps({"2026-12-01-01-a.md": {"eka": 0, "ilmoitettu": False}}))
+        viestit = []
+        with redirect_stderr(io.StringIO()):
+            ajuri.aja(self.repo, self.tmp, env={"CLAUDEJONO_ITSESUUNNITTELU": "0"},
+                      suorita=lambda *a, **k: self.fail("malli ei saa kaynnistya"), laheta=viestit.append)
+        odotus = [v for v in viestit if "PR-sarjoitusta" in v]
+        self.assertEqual(len(odotus), 1)
+        self.assertIn("2026-12-01-01-a.md", odotus[0])
+        self.assertIn("agentti-pohja#505", odotus[0])
