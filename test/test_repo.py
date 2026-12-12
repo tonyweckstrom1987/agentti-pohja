@@ -36,6 +36,10 @@ TSNET_RE = re.compile(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.ts\.net\b", re.IGNORE
 SALLITUT = {
     "test_portti_tyokalut.py": {"192.168.7.7", "10.0.0.5", "100.101.102.103", "100.127.255.255"},
     "test_repo.py": set(),
+    # Alibaba Cloudin julkisesti dokumentoitu metadata-osoite (kohdealueportin kieltolista) ja sen vastakokeet.
+    "scope_portti.py": {"100.100.100.200"},
+    "test_scope_portti.py": {"100.100.100.200", "100.100.100.201", "100.64.0.0"},
+    "yo-punainen-scope-portti.md": {"100.100.100.200"},
 }
 
 
