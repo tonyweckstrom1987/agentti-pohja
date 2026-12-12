@@ -1,0 +1,1 @@
+- tools/test_mutantit: testi test_punainen_alkutila_antaa_kaksi sieppaa sisäkkäisen testiajon tulosteen eikä vuoda riviä "FAIL: test_x" sarjan tulosteeseen, jolloin yöjonon testiraportti ei näytä ehjää testiä kaatuneena; testi tarkistaa nyt myös alkutilan virheilmoituksen.

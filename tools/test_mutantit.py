@@ -1,4 +1,6 @@
 import ast
+import contextlib
+import io
 import json
 import os
 import tempfile
@@ -317,7 +319,11 @@ class PaaTesti(unittest.TestCase):
 
     def test_punainen_alkutila_antaa_kaksi(self):
         self.repo.kirjoita("test/test_mod.py", "import unittest\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.fail()\n")
-        self.assertEqual(self.kutsu("agentti/mod.py"), 2)
+        ulos, virhe = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(ulos), contextlib.redirect_stderr(virhe):
+            self.assertEqual(self.kutsu("agentti/mod.py"), 2)
+        self.assertIn("VIRHE", virhe.getvalue())
+        self.assertIn("alkutilan testit", virhe.getvalue())
 
 
 class LisatestitTauluTesti(unittest.TestCase):
