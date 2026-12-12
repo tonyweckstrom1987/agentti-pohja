@@ -1,0 +1,13 @@
+# Ajonaikainen data ja salaisuudet: ei koskaan repoon (tuotantokopio /opt/agentscope/paivakatsaus).
+*.env
+.env
+*.token
+*token*.txt
+api_key*.txt
+__pycache__/
+venv/
+*.log
+arkisto/
+profiili/
+ehdotukset/
+numerolaskuri*

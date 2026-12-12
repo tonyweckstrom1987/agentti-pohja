@@ -1,0 +1,31 @@
+[Unit]
+Description=Paivakatsaus-komennot (Telegram /hyvaksy, /lista)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=paivakatsaus
+Group=paivakatsaus
+WorkingDirectory=/opt/agentscope/paivakatsaus
+EnvironmentFile=/etc/paivakatsaus.env
+ExecStart=/usr/bin/python3 -B /opt/agentscope/paivakatsaus/komennot.py
+TimeoutStartSec=120
+NoNewPrivileges=true
+ProtectSystem=strict
+# Kirjoitus vain: offset+lukot (arkisto/), ehdotusten tilamerkinnat (ehdotukset/) ja loki (tiedosto on luotava ennen kayttoa, ks. DEPLOY.md)
+ReadWritePaths=/opt/agentscope/paivakatsaus/arkisto /opt/agentscope/paivakatsaus/ehdotukset /opt/agentscope/paivakatsaus/paivakatsaus.log
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

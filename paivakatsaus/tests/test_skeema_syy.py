@@ -1,4 +1,6 @@
 """Skeemavirheen diagnostiikka: lokiin kiintea kentan polku ja syykoodi, ei mallin tekstia. Hyvaksymissaannot ennallaan."""
+import sys as _sys, pathlib as _pl  # tuontipolku: CI ajaa repon juuresta, tuotanto paivakatsaus/-hakemistosta
+_sys.path[:0] = [str(_pl.Path(__file__).resolve().parent.parent), str(_pl.Path(__file__).resolve().parent)]
 import json
 import sys
 import unittest

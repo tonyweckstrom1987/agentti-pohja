@@ -1,0 +1,10 @@
+[Unit]
+Description=Paivakatsaus-komennot 2 min valein
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+Unit=paivakatsaus-komennot.service
+
+[Install]
+WantedBy=timers.target

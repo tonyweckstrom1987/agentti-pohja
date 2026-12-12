@@ -1,0 +1,10 @@
+[Unit]
+Description=Paivakatsaus ti-pe 07:30 ja ma 08:30 (Europe/Helsinki)
+
+[Timer]
+OnCalendar=Tue..Fri *-*-* 07:30:00 Europe/Helsinki
+OnCalendar=Mon *-*-* 08:30:00 Europe/Helsinki
+Persistent=true
+
+[Install]
+WantedBy=timers.target
