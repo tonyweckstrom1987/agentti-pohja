@@ -14,7 +14,7 @@ nimetyt repot (OLETUS_REPOT); jos repoa ei nimeta mutta tehtava mainitsee polun,
 agentti-pohjassa, OLETUS_REPO. Muut (esim. docs-repon koulu/-polut) eivat kuulu sarjoitukseen.
 Kieltolause ("Ei muutoksia tiedostoon X", "Ala muuta X:aa") ei ole muutos: sen polkuja ei lueta (vika 8.12.2026:
 tehtava 2026-12-08-09 odotti 5 h #578:n takana, koska Rajat-kohta kielsi muuttamasta claudejono/ajuri.py:ta).
-Sarjoitus koskee vain PR-tehtavia (teksti mainitsee PR:n) ja vain Claude-reittia (ajuri.aja).
+Sarjoitus koskee vain PR-tehtavia (teksti mainitsee PR:n eika kiella sita: "Ei PR:aa,") ja vain Claude-reittia (ajuri.aja).
 Lukuvirhe (verkko, raja, JSON) ei esta ajoa: sarjoitus on ruuhkan ehkaisy, ei turvaraja (PR-tyokalun omat rajat
 pysyvat). Virheesta kirjataan vain tyypin nimi.
 """
@@ -50,8 +50,21 @@ LAUSE_RAJA_RE = re.compile(r"(?<=[.!?;])\s+|\n")
 VIITE_RE = re.compile(r"(?:#|\bPR(?::[a-z\u00e4\u00f6]+)?\s+#?|/pull/)(\d{1,6})\b", re.IGNORECASE)
 
 
+# Nimenomainen kielto "Ei PR:aa", "eika PR:aa", "Ala avaa PR:aa" (lauseen tai luettelon kohdan loppuun): tehtava ei
+# avaa PR:aa, joten se ei kuulu sarjoitukseen. Vika 13.12.2026: dokumenttitehtava 2026-12-13-20 (PR:ien
+# yhdistamisjarjestys docs-ulos-sivuksi) ja yllapitotehtava 2026-12-13-29 (tyokloonien siivous) odottivat
+# agentti-pohjan 10/10 PR-rajan takana, vaikka kumpikin kielsi PR:n ("Ei PR:aa, ei commitia agentti-pohjaan");
+# itsesuunnittelu laski ne avoimiksi, joten jono jai tyhjakaynnille. Kielto vaatii peraan valimerkin, rivin lopun
+# tai jatkokiellon ("Ei PR:aa ennen testeja" ei ole kielto). PR isoilla kirjaimilla kuten PR_TEHTAVA_RE.
+EI_PR_RE = re.compile(r"(?<![\w-])(?i:ei|eik\u00e4|eika|\u00e4l\u00e4\s+avaa|ala\s+avaa)\s+(?i:uutta\s+|omaa\s+)?"
+                      r"PR(?::(?i:\u00e4\u00e4|aa|i\u00e4|ia))?(?=\s*(?:[,.;)]|$)|\s+(?i:eik\u00e4|eika|ei)\b)",
+                      re.MULTILINE)
+
+
 def on_pr_tehtava(teksti):
-    return bool(PR_TEHTAVA_RE.search(teksti or ""))
+    """Teksti mainitsee PR:n eika kiella sita nimenomaisesti (EI_PR_RE)."""
+    teksti = teksti or ""
+    return bool(PR_TEHTAVA_RE.search(teksti)) and not EI_PR_RE.search(teksti)
 
 
 def _ilman_kieltoja(lause):

@@ -163,6 +163,28 @@ class Saannot(unittest.TestCase):
         self.assertEqual(sarjoitus.tarkista("Kirjoita aanikirja docs-ulos/claude-jono/a.md", ei_saa), (None, ""))
         self.assertEqual(sarjoitus.tarkista("Kirjoita aanikirja. Ei PR:aa repoon.", ei_saa), (None, ""))
 
+    def test_nimenomainen_ei_pr_kielto_ei_ole_pr_tehtava(self):
+        for t in ("Ei PR:\u00e4\u00e4, ei commitia agentti-pohjaan.", "Ei haaraa eik\u00e4 PR:\u00e4\u00e4.",
+                  "\u00c4l\u00e4 avaa PR:\u00e4\u00e4.", "Rajat: ei uutta PR:\u00e4\u00e4", "Ei PR:\u00e4\u00e4 eik\u00e4 commitia",
+                  "Ei PR:aa; ei sudoa."):
+            self.assertFalse(sarjoitus.on_pr_tehtava("Avoimia PR:i\u00e4 on 10. " + t), t)
+
+    def test_ehdollinen_tai_rajattu_kielto_on_yha_pr_tehtava(self):
+        for t in ("Ei PR:\u00e4\u00e4 ennen testej\u00e4. Avaa sitten PR.", "Avaa PR agentti-pohjaan. Ei PR:\u00e4\u00e4 mcp-doctoriin.",
+                  "ei pr-tilaa. Yksi PR."):
+            self.assertTrue(sarjoitus.on_pr_tehtava(t), t)
+
+    def test_dokumenttitehtava_ei_jaa_pr_rajaan_kiellolla(self):
+        """Vika 13.12.2026: 12-13-20 ja 12-13-29 kielsiv\u00e4t PR:n mutta odottivat agentti-pohjan 10/10-rajan takana."""
+        def ei_saa(repo):
+            raise AssertionError("ei lukua")
+        teksti = ("Agentti-pohjassa on 10/10 avointa PR:\u00e4\u00e4. Kirjoita docs-ulos/claude-jono/suunnitelmat/x.md "
+                  "ja tarkista claudejono/ajuri.py:n tila.\n## Rajat\nEi PR:\u00e4\u00e4, ei commitia agentti-pohjaan.")
+        self.assertEqual(sarjoitus.tarkista(teksti, ei_saa), (None, ""))
+        kymmenen = avoimet(*[(n, ["x/%d.py" % n]) for n in range(1, 11)])
+        ilman = teksti.replace("Ei PR:\u00e4\u00e4, ", "")
+        self.assertIn("raja 10", sarjoitus.tarkista(ilman, kymmenen)[0])
+
     def test_lukuvirhe_ei_esta_ja_kirjaa_vain_tyypin(self):
         def virhe(repo):
             raise urllib.error.URLError("salainen-osoite.example")
