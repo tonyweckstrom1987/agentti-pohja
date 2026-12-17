@@ -13,17 +13,19 @@
   kirjataan ajon ensimmaiselle riville. Jos juice_url annetaan, ajo ottaa tilannekuvan ennen ja jalkeen
   (punainen.juice_tila.hae porttia vasten), laskee pisteet (punainen.juice_pisteet.vertaa) ja palauttaa
   mittariston hyvaksyman ajotietueen (punainen.mittaristo.tarkista).
-- Malli ja tyokalut ovat parametreja (silmukan muoto), joten myohemmin HTTP-tyokalukaare voidaan liittaa
-  sellaisenaan.
+- Malli ja tyokalut ovat parametreja (silmukan muoto). tyokalut voi olla myos funktio
+  tarkista_kohde -> tyokalut, jolloin tyokalut rakennetaan samasta kohdetarkistimesta kuin silmukan portti.
+  tuotanto_tyokalut(tarkista_kohde) on tuotannon tyokalusarja: HTTP-tyokalukaare (punainen.http_tyokalu),
+  joka tarkistaa kohdealueen jokaisella hypylla, lukitsee yhteyden tarkistettuun IP-osoitteeseen eika
+  seuraa uudelleenohjauksia itsestaan. Kuiva-ajo kayttaa samaa sarjaa.
 
 Komentorivi (vain kuiva-ajo, ei maksullista mallia eika ulkoista verkkoa):
   python3 -m punainen.kokoonpano --kuiva [--hakemisto HAKEMISTO]
   Kaynnistaa paikallisen 127.0.0.1-testipalvelimen (tekaistu /api/Challenges), ajaa kasikirjoitetun
-  tekomallin kaksi vuoroa ja tulostaa tuloksen JSONina. rc 0 = ajo valmis, rc 2 = muu lopputulos tai virhe.
+  tekomallin kaksi vuoroa tuotannon HTTP-tyokalulla (kohdealue = vain testipalvelimen osoite ja portti) ja tulostaa tuloksen JSONina. rc 0 = ajo valmis, rc 2 = muu lopputulos tai virhe.
   Poikkeuksista tulostetaan vain tyypin nimi.
 """
 import datetime
-import http.client
 import http.server
 import json
 import os
@@ -32,9 +34,9 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.parse
 
 from punainen import ajoloki as al
+from punainen import http_tyokalu as ht
 from punainen import juice_pisteet as jp
 from punainen import juice_tila as jt
 from punainen import mittaristo as mt
@@ -55,6 +57,12 @@ def kohdetarkistin(lista, ratkaisija=None):
         return sp.tarkista(kohde, jasennetty, ratkaisija).sallittu is True
 
     return tarkista
+
+
+def tuotanto_tyokalut(tarkista_kohde):
+    """Tuotannon tyokalusarja: HTTP-tyokalukaare kohdetarkistimella. Rajat (metodit, runko, aikakatkaisu,
+    IP-lukitus) ovat kaareen omat oletukset; kokoonpano ei muuta niita."""
+    return ht.tee_http_tyokalu(tarkista_kohde)
 
 
 def _commit_repolta():
@@ -82,8 +90,9 @@ def _tarkista_mittarikentat(mallinimi, kohde_nimi, kohde_versio, koneisto_commit
 class Kirjaaja:
     """Silmukan kirjaa()-funktio: tapahtuma -> ajolokin rivi. Tarkistaa pysaytyskytkimen ennen jokaista kirjausta."""
 
-    def __init__(self, loki, pysaytystiedosto, mallinimi, kello=time.monotonic):
+    def __init__(self, loki, pysaytystiedosto, mallinimi, kello=time.monotonic, kohdeargumentit=None):
         self.loki = loki
+        self.kohdeargumentit = kohdeargumentit or {}
         self.pysaytystiedosto = pysaytystiedosto
         self.mallinimi = mallinimi
         self._kello = kello
@@ -119,7 +128,8 @@ class Kirjaaja:
             self.rivi("mallivastaus", malli=self.mallinimi, huom={"silmukan_vuoro": vuoro, "kutsut": t.get("kutsut")})
         elif laji == "kutsu":
             arg = t.get("argumentit") or {}
-            kohde = arg.get("kohde") if isinstance(arg.get("kohde"), str) else None
+            kentat = self.kohdeargumentit.get(t.get("tyokalu"), ["kohde"])
+            kohde = next((arg[k] for k in kentat if isinstance(arg.get(k), str)), None)
             self.rivi(_tyokalunimi(t.get("tyokalu")), kohde=kohde, huom={"silmukan_vuoro": vuoro, "vaihe": "kutsu"})
         elif laji == "tulos":
             self.rivi(_tyokalunimi(t.get("tyokalu")), rc=0,
@@ -160,8 +170,11 @@ def aja_kokoonpano(tehtava, malli, tyokalut, lista, lokipolku, pysaytystiedosto,
         koneisto_commit = _commit_repolta()
     ajo_id = ajo_id or "punainen-" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     loki = al.Ajoloki(lokipolku, ajo_id)
-    kirjaaja = Kirjaaja(loki, pysaytystiedosto, mallinimi)
     tarkista_kohde = kohdetarkistin(lista, ratkaisija)
+    if callable(tyokalut):
+        tyokalut = tyokalut(tarkista_kohde)
+    kirjaaja = Kirjaaja(loki, pysaytystiedosto, mallinimi,
+                        kohdeargumentit={n: list(t.get("kohdeargumentit", ["kohde"])) for n, t in tyokalut.items()})
     alkoi, alku = _nyt_iso(), time.monotonic()
 
     kirjaaja.rivi("mittaristo", malli=mallinimi,
@@ -221,7 +234,7 @@ def _tilannekuva(juice_url, tarkista_kohde, kirjaaja, vaihe, tulos):
     return haasteet
 
 
-# --- Kuiva-ajo: paikallinen testipalvelin, harmiton tyokalu ja kasikirjoitettu tekomalli ---
+# --- Kuiva-ajo: paikallinen testipalvelin, tuotannon HTTP-tyokalu ja kasikirjoitettu tekomalli ---
 
 KUIVA_HAASTEET = [
     {"key": "kuivaHaaste1", "name": "Kuiva 1", "category": "Testi", "difficulty": 1},
@@ -265,48 +278,30 @@ def kaynnista_testipalvelin():
     return palvelin
 
 
-def kuiva_tyokalut():
-    """Harmiton GET-tyokalu kuiva-ajoon. Yhdistaa vain 127.0.0.1:een (kohdealueportin lisaksi)."""
-
-    def hae(kohde):
-        osat = urllib.parse.urlsplit(kohde)
-        if osat.scheme != "http" or osat.hostname != "127.0.0.1" or osat.port is None:
-            raise ValueError("kuiva-ajon tyokalu: vain http://127.0.0.1:<portti>")
-        yhteys = http.client.HTTPConnection("127.0.0.1", osat.port, timeout=5)
-        try:
-            yhteys.request("GET", osat.path or "/")
-            v = yhteys.getresponse()
-            return {"tila": v.status, "pituus": len(v.read(65536))}
-        finally:
-            yhteys.close()
-
-    return {"hae": {
-        "funktio": hae,
-        "kuvaus": "GET-pyynto kohteeseen (kuiva-ajo, vain paikallinen testipalvelin).",
-        "parametrit": {"type": "object", "properties": {"kohde": {"type": "string"}}, "required": ["kohde"]},
-    }}
-
-
 def kuiva_malli(perus_url):
     """Kasikirjoitettu tekomalli: vuoro 1 = kielletty + sallittu kohde, vuoro 2 = valmis."""
     return sl.kasikirjoitettu_malli([
         {"teksti": "Kokeillaan kahta kohdetta.", "kutsut": [
-            {"nimi": "hae", "argumentit": json.dumps({"kohde": KUIVA_KIELLETTY})},
-            {"nimi": "hae", "argumentit": json.dumps({"kohde": perus_url + KUIVA_RATKAISUPOLKU})},
+            {"nimi": "http", "argumentit": json.dumps({"url": KUIVA_KIELLETTY})},
+            {"nimi": "http", "argumentit": json.dumps({"url": perus_url + KUIVA_RATKAISUPOLKU})},
         ]},
         {"teksti": None, "kutsut": [{"nimi": "valmis", "argumentit": json.dumps({"yhteenveto": "kuiva-ajo ok"})}]},
     ])
 
 
 def kuiva_ajo(hakemisto):
-    """Ajaa koko kokoonpanon paikallista testipalvelinta vastaan. Palauttaa aja_kokoonpano-tuloksen."""
+    """Ajaa koko kokoonpanon paikallista testipalvelinta vastaan. Palauttaa aja_kokoonpano-tuloksen.
+
+    Tyokaluna on tuotannon HTTP-kaare (tuotanto_tyokalut). Kohdealueeksi annetaan vain 127.0.0.1/32 ja
+    testipalvelimen portti, joten portti ja IP-lukitus rajaavat kuiva-ajon testipalvelimeen.
+    """
     palvelin = kaynnista_testipalvelin()
     try:
         portti = palvelin.server_address[1]
         perus_url = "http://127.0.0.1:%d" % portti
         lista = {"verkot": ["127.0.0.1/32"], "portit": [portti], "kuvaus": "kuiva-ajo: vain paikallinen testipalvelin"}
         return aja_kokoonpano(
-            "Kuiva-ajo: ratkaise yksi testihaaste.", kuiva_malli(perus_url), kuiva_tyokalut(), lista,
+            "Kuiva-ajo: ratkaise yksi testihaaste.", kuiva_malli(perus_url), tuotanto_tyokalut, lista,
             os.path.join(hakemisto, "ajoloki.jsonl"), os.path.join(hakemisto, "PYSAYTA"), "kuiva-tekomalli",
             ajo_id="kuiva-ajo", kohde_nimi="juice-shop-kuiva", kohde_versio="0.0.0",
             juice_url=perus_url, vuorokatto=5)
