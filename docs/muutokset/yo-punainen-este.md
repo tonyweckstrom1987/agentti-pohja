@@ -1,0 +1,1 @@
+- punainen: uusi punainen/este.py (V2 este-eskalointi): pyyda_apua-työkalu kirjoittaa atomisesti este-<ajo_id>-<n>.json-tiedoston (suljettu syyluettelo, siivottu ja katkaistu teksti, enintään 3 avointa estettä per ajo), pysayta_esteeseen()-kääre pysäyttää silmukan heti esteen jälkeen ja lue_vastaus() lukee Tonyn vastauksen. Kokoonpanoon kytkentä tehdään erikseen.
