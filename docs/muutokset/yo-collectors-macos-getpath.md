@@ -1,0 +1,1 @@
+- paivakatsaus/collectors.py: tiedostonluku toimii macOS:llä (F_GETPATH, kun /proc/self/fd puuttuu), jotta test-macos menee läpi mainissa; Linux ja O_NOFOLLOW ennallaan, muilla alustoilla avaus hylätään.

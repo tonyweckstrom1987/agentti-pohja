@@ -11,6 +11,7 @@ Virhe yhdessa lahteessa ei kaada muita; virheista palautetaan vain tyypin nimi.
 import os
 import re
 import stat
+import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -79,15 +80,31 @@ def katkaise_tavuihin(teksti, enintaan):
     return data[:enintaan].decode("utf-8", errors="ignore"), True
 
 
+def _raise_oserror(viesti):
+    raise OSError(viesti)
+
+
+def _kahvan_polku(fd):
+    """Avatun kahvan todellinen polku. Linux: /proc/self/fd; macOS: fcntl F_GETPATH; muut alustat: OSError (fail closed)."""
+    if sys.platform == "darwin":
+        import fcntl                                           # vain macOS:lla (ei kaikilla alustoilla)
+        puskuri = fcntl.fcntl(fd, getattr(fcntl, "F_GETPATH", None) or _raise_oserror("F_GETPATH puuttuu"), bytes(1024))
+        polku = os.fsdecode(puskuri.split(b"\0", 1)[0])
+        if not polku:
+            raise OSError("F_GETPATH palautti tyhjan polun")
+        return polku
+    return os.readlink(f"/proc/self/fd/{fd}")                  # OSError (ei /proc:ia) -> avaus hylataan; ei polkupohjaista varakeinoa
+
+
 def _avaa_turvallisesti(polku):
     """Avaa tiedoston vain luettavaksi ilman symlinkin seuraamista (O_NOFOLLOW) ja tarkistaa AVATUN kahvan:
-    tavallinen tiedosto (fstat) ja ratkaistu polku sallitun hakemiston sisalla (/proc/self/fd; jos se ei ole luettavissa, avaus hylataan).
+    tavallinen tiedosto (fstat) ja ratkaistu polku sallitun hakemiston sisalla (Linux /proc/self/fd, macOS F_GETPATH; muulla alustalla avaus hylataan).
     Tama sulkee TOCTOU-raon: tarkistus tehdaan juuri sille tiedostolle, jota luetaan. Palauttaa fd:n tai nostaa OSError."""
     fd = os.open(polku, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError("ei tavallinen tiedosto")
-        oikea = os.readlink(f"/proc/self/fd/{fd}")             # OSError (ei /proc:ia) -> avaus hylataan; ei polkupohjaista varakeinoa
+        oikea = _kahvan_polku(fd)
         if not config.polku_sallittu(oikea):
             raise OSError("sallitun polun ulkopuolella")
         return fd
