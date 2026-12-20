@@ -155,6 +155,10 @@ class Kulutus(unittest.TestCase):
         self.assertIn("openrouter:deepseek-flash virheprosentti 40.0 %", kulutus.siirtoehdotus(self.tila))
         self.assertFalse(kulutus.kirjaa_laatu(self.tila, "x", 3, 5))   # virheita > otos
         self.assertFalse(kulutus.kirjaa_laatu(self.tila, "x", 0, 0))
+        # bool on int-aliluokka: True/False ei saa kelvata otokseksi tai virhemaaraksi (vrt. _luku-bool-suojaus)
+        self.assertFalse(kulutus.kirjaa_laatu(self.tila, "x", True, False))
+        self.assertFalse(kulutus.kirjaa_laatu(self.tila, "x", 5, True))
+        self.assertFalse(kulutus.kirjaa_laatu(self.tila, "x", True, 0))
 
     def test_ei_ehdotusta_pienella_otoksella_tai_pienella_erolla(self):
         kulutus.kirjaa_laatu(self.tila, "sonnet", 20, 2, self.nyt)

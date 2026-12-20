@@ -175,6 +175,9 @@ def kulutusrivi(tila, nyt):
 def kirjaa_laatu(tila, malli, otos, virheita, nyt=None):
     """Laatuotos (tehtava 44) kutsuu tata: malli, otoksen koko ja virheiden maara. Palauttaa True, jos kirjaus onnistui."""
     nyt = nyt or datetime.now(TZ)
+    # bool on int-aliluokka, joten True/False lipsuisi int-tarkistuksesta ja vaaristaisi laatutilastoa (vrt. _luku).
+    if isinstance(otos, bool) or isinstance(virheita, bool):
+        return False
     if not (isinstance(otos, int) and isinstance(virheita, int) and 0 <= virheita <= otos and otos > 0):
         return False
     rivi = {"aika": nyt.astimezone(TZ).isoformat(timespec="seconds"), "malli": str(malli)[:60], "otos": otos, "virheita": virheita}
