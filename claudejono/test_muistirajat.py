@@ -67,7 +67,7 @@ class Laskenta(unittest.TestCase):
 
 class Laskuri(unittest.TestCase):
     def setUp(self):
-        # Ei enterContextia: se on vasta Python 3.11:ssä, ja repo tukee 3.10:tä.
+        # Ei enterContextia: se tuli vasta Python 3.11:een, ja repo tukee versiota 3.10.
         hak = tempfile.TemporaryDirectory()
         self.addCleanup(hak.cleanup)
         self.tmp = Path(hak.name)
