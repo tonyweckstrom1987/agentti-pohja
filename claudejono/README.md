@@ -85,6 +85,64 @@ Muistin lisäys (CT115, `pct set`) tehdään erikseen Tonyn toimesta hostilta; a
 - Aamukoosteen ensimmäiselle riville tulee kaistaosa (`kaistat k1 5, k2 4, rinnakkain 80 min, rajaosumia 0, …`), kun `kaistaloki.jsonl` on olemassa. Rivejä on enintään kymmenen (ks. Aamukooste).
 - Tilauksen käyttörajasta ei ole suoraa lukua. Mitataan osumat ja kulutuksen arvio; nolla osumaa ei todista, ettei rajaa lähestytty.
 
+## Kaistan muistirajat (ehdotus 23.12.2026, käyttöönotto Tonyn ja tarkastajan kautta)
+
+**Miksi.** 23.12.2026 yksi kaistan lapsiprosessi kasvoi 5,5 gigatavuun, ja kontti jumittui noin tunniksi. Kaistoilla ei ollut omaa muistirajaa, joten ensimmäinen raja oli kontin oma muistikatto. Sen alla ydin yrittää ensin vapauttaa muistia kaikilta kontin prosesseilta (ohjelmakoodin sivut luetaan levyltä uudelleen, prosessit odottavat tilassa D), ennen kuin se lopettaa yhtään prosessia. Noden oma kekoraja ei auta, koska verkosta luettu data on keon ulkopuolella.
+
+**Mitä rajat tekevät** (systemd.resource-control ja systemd.service):
+- `MemoryHigh`: hidaste. Kaistan prosesseja jarrutetaan ja niiden muistia vapautetaan, muu kontti ei kärsi.
+- `MemoryMax`: katto. Jos kaista ei pysy sen alla, ydin lopettaa prosessin kaistan sisältä.
+- `MemorySwapMax=0`: kaista ei käytä sivutustilaa, joten karannut prosessi kuolee heti eikä hidasta konttia sivuttamalla.
+- `TasksMax`: prosessien ja säikeiden enimmäismäärä kaistalla.
+- `OOMPolicy=continue`: kun ydin lopettaa kaistan lapsiprosessin, ajuri jää eloon, kirjaa tuloksen ja jatkaa. Oletus (`stop`) pysäyttäisi koko yksikön, eikä tulosta kirjattaisi.
+- Viipale `claudejono.slice` antaa kaikille kaistoille yhteisen katon, jotta kontin muulle käytölle jää aina vara.
+
+**Ehdotuksen laskenta.** `python3 -m claudejono.muistirajat ehdota --kaistoja N` lukee kontin muistin tiedostosta `/proc/meminfo` ja tulostaa kaksi tiedostoa. Se ei asenna mitään. Vara kontin muulle käytölle on 25 % muistista, vähintään 1 Gt. Yksi kaista saa enintään puolet kaistojen yhteisestä katosta. Esimerkki 8 Gt:n kontille ja kahdelle kaistalle: yhteinen katto 6144 Mt, kaistan katto 3072 Mt ja hidaste 2457 Mt.
+
+**Ennen käyttöönottoa (vain lukua, kontissa 115):**
+```
+grep MemTotal /proc/meminfo
+cat /sys/fs/cgroup/cgroup.controllers
+systemctl show claude-jono@1.service -p MemoryMax -p MemoryHigh -p TasksMax -p OOMPolicy -p Slice
+cd /opt/agentti-pohja && python3 -B -m claudejono.muistirajat ehdota --kaistoja 2
+```
+Toisella rivillä pitää näkyä sanat `memory` ja `pids`. Jos ne puuttuvat, kontti ei saa hallita näitä rajoja, eikä asennusta tehdä. systemd:n dokumentaatio ei kerro, miten rajat toimivat LXC-kontissa, joten tämä tarkistus ja alla oleva koe ovat ainoa todiste.
+
+**Käyttöönotto (Tony, kun mikään kaista ei aja):**
+```
+cd /opt/agentti-pohja && python3 -B -m claudejono.muistirajat ehdota --kaistoja 2
+```
+Kopioi tulosteen ensimmäinen lohko tiedostoon `/etc/systemd/system/claudejono.slice` ja toinen tiedostoon `/etc/systemd/system/claude-jono@.service.d/muistirajat.conf`. Sitten:
+```
+systemctl daemon-reload
+systemctl show claude-jono@1.service -p EffectiveMemoryMax -p EffectiveMemoryHigh -p EffectiveTasksMax -p OOMPolicy -p Slice
+```
+Rajat tulevat voimaan kaistan seuraavassa ajossa. Käynnissä olevaa ajoa ei tarvitse pysäyttää.
+
+**Koe, että raja oikeasti toimii (noin 10 sekuntia, enintään 50 Mt):**
+```
+systemd-run --wait --collect -p MemoryMax=50M -p MemorySwapMax=0 python3 -c "b=bytearray(200*1024*1024)"; echo "paluukoodi $?"
+```
+Odotettu: paluukoodi on muu kuin 0 ja tulosteessa lukee `oom-kill`. Jos komento onnistuu (paluukoodi 0), raja ei toimi tässä kontissa: peru asennus ja kerro tulos.
+
+**Seuranta ajon jälkeen:**
+```
+systemctl show claude-jono@1.service -p Result -p MemoryPeak
+cat /sys/fs/cgroup/claudejono.slice/memory.events
+journalctl -k --since "-1h" | grep -i -c "out of memory"
+```
+Kun ydin lopettaa prosessin muistirajan takia, ajuri kirjoittaa tuloksen alkuun rivin `MUISTIRAJA: ydin lopetti N prosessin ...` (laskuri `oom_kill` tiedostosta `memory.events`), ja jono jatkaa seuraavaan tehtävään.
+
+**Peruutus:**
+```
+rm /etc/systemd/system/claude-jono@.service.d/muistirajat.conf /etc/systemd/system/claudejono.slice
+systemctl daemon-reload
+systemctl show claude-jono@1.service -p MemoryMax -p Slice
+```
+Odotettu: `MemoryMax=infinity` ja `Slice=system.slice`. Ajurin kirjaus ei tarvitse peruutusta: ilman rajoja laskuri ei kasva eikä riviä kirjoiteta.
+
+**Mitä tämä ei kata.** Yhden rivin ajo (`claude-jono.service`), tarkastaja, korjaaja ja laatuotos eivät saa rajoja tästä. Niille sama drop-in voidaan lisätä erikseen, kun kaistojen rajat on todettu toimiviksi. Kontin oma muisti ja sivutustila (`pct config 115`) ovat isännän asetuksia, eikä tämä muuta niitä.
+
 ## Mallien työnjako, kulutusmittari ja Tonyn varaus (Tonyn suunta 3.11.2026)
 
 Jokainen tehtävä ajetaan halvimmalla mallilla, joka riittää laatuun.

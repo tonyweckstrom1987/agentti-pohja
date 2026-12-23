@@ -29,7 +29,7 @@ from datetime import datetime
 from pathlib import Path
 
 from claudejono import silmukka
-from . import aivo_arvio, kulutus, kysynta, litellm_ajo, nykytila, sarjoitus, tavoite, varaus, virheopit
+from . import aivo_arvio, kulutus, kysynta, litellm_ajo, muistirajat, nykytila, sarjoitus, tavoite, varaus, virheopit
 from . import malli as mallit
 
 # Isot kirjaimet kelpaavat (8.11.2026): KIIRE-tehtava ohitettiin hiljaa nelja kertaa 7.-8.11., koska kaava salli vain pienet.
@@ -2122,6 +2122,7 @@ def aja(repo, tyohak, env=None, suorita=subprocess.run, laheta=None, kaista=1, l
             kehote = rakenna_kehote(t, opit=kehotteen_opit(repo, t.name, tehtava_teksti), kaista=kaista)
             kom, alaenv, cwd = lapsen_ajo(kehote, env, tyohak, kaista, m.nimi)
             valmistele_docs_ulos(cwd, env)
+            oom_ennen = muistirajat.oom_laskuri()
             try:
                 r = suorita(kom, cwd=cwd, capture_output=True, text=True,
                             timeout=aikaraja_s(env, m.nimi), env=alaenv, check=False)
@@ -2131,6 +2132,11 @@ def aja(repo, tyohak, env=None, suorita=subprocess.run, laheta=None, kaista=1, l
                 luvut = kulutus.claude_luvut(getattr(r, "stdout", "") or "")
             except subprocess.TimeoutExpired:
                 ok, teksti = False, "aikakatkaisu"
+            # Muistirajaan kuollut prosessi (23.12.2026) nakyy tuloksessa omana rivinaan, myos kun agentti itse jai eloon
+            # tai ajo paattyi aikakatkaisuun. Ajuri jatkaa normaalisti: tulos kirjataan ja seuraava tehtava ajetaan.
+            muistihuom = muistirajat.huomio(oom_ennen, muistirajat.oom_laskuri(), getattr(r, "returncode", None))
+            if muistihuom:
+                teksti = muistihuom + "\n\n" + (teksti or "")
         kesto = time.monotonic() - alku
         kulutus.kirjaa(tila, m.tunniste, t.name, kaista, "tehtava", ok, kesto, luvut)
         if m.reitti == "claude" and not ok and RAJA_RE.search(teksti or ""):
