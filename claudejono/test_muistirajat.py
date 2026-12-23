@@ -67,7 +67,10 @@ class Laskenta(unittest.TestCase):
 
 class Laskuri(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # Ei enterContextia: se on vasta Python 3.11:ssä, ja repo tukee 3.10:tä.
+        hak = tempfile.TemporaryDirectory()
+        self.addCleanup(hak.cleanup)
+        self.tmp = Path(hak.name)
         self.proc = self.tmp / "cgroup"
         self.juuri = self.tmp / "sys"
 
