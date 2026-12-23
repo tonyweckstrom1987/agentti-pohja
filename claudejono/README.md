@@ -119,9 +119,9 @@ systemctl show claude-jono@1.service -p EffectiveMemoryMax -p EffectiveMemoryHig
 ```
 Rajat tulevat voimaan kaistan seuraavassa ajossa. Käynnissä olevaa ajoa ei tarvitse pysäyttää.
 
-**Koe, että raja oikeasti toimii (noin 10 sekuntia, enintään 50 Mt):**
+**Koe, että raja oikeasti toimii (noin 10 sekuntia; ilman toimivaa rajaa koe varaa enintään 50 Mt):**
 ```
-systemd-run --wait --collect -p MemoryMax=50M -p MemorySwapMax=0 python3 -c "b=bytearray(200*1024*1024)"; echo "paluukoodi $?"
+systemd-run --wait --collect -p MemoryMax=30M -p MemorySwapMax=0 python3 -c "b=bytearray(b'x')*(50*1024*1024)"; echo "paluukoodi $?"
 ```
 Odotettu: paluukoodi on muu kuin 0 ja tulosteessa lukee `oom-kill`. Jos komento onnistuu (paluukoodi 0), raja ei toimi tässä kontissa: peru asennus ja kerro tulos.
 
