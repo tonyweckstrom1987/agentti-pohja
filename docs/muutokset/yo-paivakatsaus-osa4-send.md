@@ -1,0 +1,1 @@
+- paivakatsaus (osa 4/11, #591 pilkottuna): Telegram-lähetys (send.py) ja sen testit tuotantokopiosta repoon sellaisenaan, jotta osan voi tarkastaa erikseen.
