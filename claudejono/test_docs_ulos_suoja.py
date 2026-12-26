@@ -21,6 +21,13 @@ class Ohjauspolut(unittest.TestCase):
             self.assertFalse(ajuri.vapaa_docs_polku(p), p)
             self.assertFalse(ajuri.sallittu_polku(p), p)
 
+    def test_virhe_varjon_heratys_ja_vastaustiedostot_eivat_kelpaa(self):
+        # Tarkastus 25.12.2026 (fable/70, loydos 1): jonon agentti ei saa herattaa Varjoa eika vaarentaa sen tilariveja.
+        for p in ("claude-jono/varjo/heratys.txt", "claude-jono/varjo/heratykset.txt",
+                  "claude-jono/varjo/vastaukset.txt"):
+            self.assertFalse(ajuri.vapaa_docs_polku(p), p)
+            self.assertFalse(ajuri.sallittu_polku(p), p)
+
     def test_tunnettu_tavalliset_polut_kelpaavat_yha(self):
         for p in ("claude-jono/suunnitelmat/x.md", "claude-jono/varjo/ehdotetut/ctf-40.md", "claude-jono/varjo/tarkistukset/a.md",
                   "claude-jono/yllapito/2026-12-22-lista.csv", "claude-jono/laatu/vertailu.md", "claude-jono/tulostaulu.md",

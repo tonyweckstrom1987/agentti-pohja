@@ -1161,6 +1161,9 @@ DOCS_NIMI_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
 # yllapitoagentti), pysahtyneen ajurin jatkotunnisteet, isannan pyyntokanava ja paatos- ja faktatiedostot. Jono ei ole
 # kirjoittanut naihin kertaakaan 1.11.-23.12.2026 (docs-repon historia), joten rajaus ei muuta nykyista tyota.
 OHJAUSPOLUT = (f"{JONO}/varjo/tehtavat/", f"{JONO}/varjo/tulokset.txt",
+               # Varjon heratys- ja vastaustiedostot (tarkastus 25.12.2026, fable/70 loydos 1): jonon agentti ei saa herattaa
+               # Varjoa valvomatta eika vaarentaa sen tilariveja.
+               f"{JONO}/varjo/heratys.txt", f"{JONO}/varjo/heratykset.txt", f"{JONO}/varjo/vastaukset.txt",
                f"{JONO}/yllapito/tehtavat/", f"{JONO}/yllapito/muutokset/", f"{JONO}/yllapito/jatka.txt",
                f"{JONO}/laatu/pyynto.txt", f"{JONO}/laatu/vastaus.txt",
                f"{JONO}/pohdinta-vastaukset.md", f"{JONO}/faktat.md", f"{JONO}/valitavoitteet.md", f"{JONO}/palaute.md",

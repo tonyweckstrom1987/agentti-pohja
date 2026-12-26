@@ -1,0 +1,1 @@
+- claudejono: docs-ulos ei enaa kirjoita Varjon heratys- ja vastaustiedostoihin (varjo/heratys.txt, heratykset.txt, vastaukset.txt), jotta jonon agentti ei voi herattaa Varjoa valvomatta eika vaarentaa sen tilariveja
