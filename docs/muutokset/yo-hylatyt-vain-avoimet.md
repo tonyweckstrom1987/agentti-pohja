@@ -1,0 +1,1 @@
+- claudejono: suunnittelun hylkäyslistalle jäävät vain yhä avoimet PR:t; yhdistetty tai suljettu PR putoaa, ja lukuvirheessä rivi jää listalle. Sama merkintä toistui muuten tonylle.md:ssä joka kierroksella.

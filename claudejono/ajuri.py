@@ -1657,7 +1657,7 @@ def suodata_uudet(repo, ehdotukset, portti=None):
     return ok, hylatyt
 
 
-def hylatyt_prt(tila_hak, nyt=None, ika_pv=HYLATYT_IKA_PV):
+def hylatyt_prt(tila_hak, nyt=None, ika_pv=HYLATYT_IKA_PV, suodata=None):
     """Riippumattoman tarkastajan hylkaamat PR:t lokista (tarkastukset.jsonl): repo#nro, jonka uusin paatos on HYLATTY.
     Vain tarkistetut kentat (repo, nro, sha) paatyvat kehotteeseen: lokin tekstia ei viedan mallille.
     Ajuri on root, eika tiedostoon luoteta: luetaan rajattu loppu, ei seurata linkkeja eika jaada FIFOon jumiin."""
@@ -1705,7 +1705,35 @@ def hylatyt_prt(tila_hak, nyt=None, ika_pv=HYLATYT_IKA_PV):
             continue
         if tulos == "HYLATTY" and sha and tuore:
             ulos.append({"repo": repo, "pr": nro, "sha": sha})
+    if suodata:
+        ulos = suodata(ulos)                                           # ennen katkaisua: pudotetut eivat vie paikkoja
     return ulos[:HYLATYT_MAX]
+
+
+def hylatyt_avoimet(repo_nimi):
+    """Repon avointen PR:ien numerot (yksi GET, vain luku -tunnus, ETag-valimuisti). Nostaa poikkeuksen, jos varmaa
+    vastausta ei saada: virhe, raja taynna, vartijan estama vanha valimuisti (VANHA) tai vajaa (100+) lista."""
+    from agentti import github_luku   # myohainen tuonti, kuten sarjoitus.hae_avoimet
+    url = f"https://api.github.com/repos/{sarjoitus.OMISTAJA}/{repo_nimi}/pulls?state=open&per_page=100"
+    lista, tila = github_luku.hae_json(url, github_luku.raja_alussa(), os.path.expanduser(github_luku.VALIMUISTI_OLETUS),
+                                       user_agent="claudejono-hylatyt")
+    if tila == "VANHA":
+        raise github_luku.RajaTaynna()
+    if not isinstance(lista, list) or len(lista) >= 100:
+        raise ValueError("ei koko listaa")
+    return {pr["number"] for pr in lista}
+
+
+def vain_avoimet(hylatyt, hae_avoimet):
+    """Pudottaa PR:t, jotka eivat enaa ole auki (yhdistetty tai suljettu). Jos repon luku epaonnistuu, sen rivit jaavat
+    listalle: hylkays ei saa kadota virheen takia. Lokiin vain virheen tyyppi."""
+    avoimet = {}
+    for repo_nimi in sorted({h["repo"] for h in hylatyt}):
+        try:
+            avoimet[repo_nimi] = hae_avoimet(repo_nimi)
+        except Exception as virhe:   # vain tyyppi: viesti voi sisaltaa osoitteita tai otsakkeita
+            print(f"claude-jono: hylatyt PR:t: avoimuutta ei saatu: {repo_nimi} ({type(virhe).__name__})", file=sys.stderr, flush=True)
+    return [h for h in hylatyt if h["repo"] not in avoimet or h["pr"] in avoimet[h["repo"]]]
 
 
 SUNNUNTAIRIVI_RE = re.compile(r"Sunnuntaiehdotus \(.*?\): (\S+)")
@@ -1742,6 +1770,7 @@ def hylatyt_kehote(hylatyt):
 
 SARJOITUS_AVOIMET = sarjoitus.hae_avoimet   # PR-sarjoitus (A1174); testit korvaavat taman, jotta verkkoa ei kayteta
 AVOIMET_PRT = silmukka.avoimet_prt   # PR-jarrun luku (A1068); testit korvaavat taman, jotta verkkoa ei kayteta
+HYLATYT_AVOIMET = hylatyt_avoimet    # hylkayslistan avoimuus; testit korvaavat taman, jotta verkkoa ei kayteta
 
 
 def suunnittele(repo, tyohak, env, suorita, laheta=None, nyt=None, kaista=1, hae_prt=None):
@@ -1769,7 +1798,8 @@ def suunnittele(repo, tyohak, env, suorita, laheta=None, nyt=None, kaista=1, hae
     elif prt > silmukka.PR_JARRU_RAJA:
         print(f"claude-jono: PR-jarru paalla: {prt} avointa PR:aa (raja {silmukka.PR_JARRU_RAJA})", file=sys.stderr, flush=True)
     kehote = (KEHOTE.read_text(encoding="utf-8") + "\n\n" + SUUNNITTELU.read_text(encoding="utf-8")
-              + hylatyt_kehote(ilman_kasiteltyja(hylatyt_prt(Path(repo).parent, nyt), repo))
+              + hylatyt_kehote(ilman_kasiteltyja(
+                  hylatyt_prt(Path(repo).parent, nyt, suodata=lambda h: vain_avoimet(h, HYLATYT_AVOIMET)), repo))
               + silmukka.pr_jarru_kehote(prt)
               + f"\n\nEhdota enintaan {kierros} tehtavaa.\n")
     luo_kaistan_tyohak(tyohak, kaista, env)

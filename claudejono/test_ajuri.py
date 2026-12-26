@@ -36,6 +36,10 @@ class Pohja(unittest.TestCase):
         vanha_sarj = ajuri.SARJOITUS_AVOIMET
         ajuri.SARJOITUS_AVOIMET = lambda repo: []
         self.addCleanup(setattr, ajuri, "SARJOITUS_AVOIMET", vanha_sarj)
+        # Hylkayslistan avoimuustarkistus ei kayta verkkoa testeissa: oletuksena luku epaonnistuu, jolloin lista pysyy.
+        hylatyt = mock.patch.object(ajuri, "HYLATYT_AVOIMET", side_effect=OSError())
+        hylatyt.start()
+        self.addCleanup(hylatyt.stop)
         # Istunnon GIT_AUTHOR_*/GIT_COMMITTER_* ohittaisivat testirepon user.email-asetuksen (CT115:lla ne ovat asetettuina).
         ymp = mock.patch.dict("os.environ")
         ymp.start()
@@ -1407,6 +1411,70 @@ class HylatytIlmanKasiteltyja(unittest.TestCase):
     def test_pelkka_maininta_ilman_sunnuntairivia_ei_pudota(self):
         self.tonylle("## 15.11.\nHylatty pr-303-93060a6 odottaa.\n- Muu rivi: pr-303-93060a6 - x\n")
         self.assertEqual(ajuri.ilman_kasiteltyja(self.h, self.repo), self.h)
+
+
+class HylatytVainAvoimet(Pohja):
+    """Suunnittelun hylkayslistalle jaavat vain PR:t, jotka ovat yha auki."""
+    NYT = datetime(2026, 11, 4, 12, 0, tzinfo=timezone.utc)
+
+    def kehote(self, *prt, avoimet=None, virhe=None):
+        (self.repo.parent / ajuri.TARKASTUSLOKI).write_text("".join(json.dumps(
+            {"repo": repo, "pr": nro, "tulos": "HYLATTY", "sha": "f6d8ee42326e", "aika": "2026-11-04T07:46:00+00:00"}) + "\n"
+            for repo, nro in prt), encoding="utf-8")
+        nahty, self.kysytyt = [], []
+
+        def hae(repo):
+            self.kysytyt.append(repo)
+            if virhe:
+                raise virhe
+            return avoimet.get(repo, set())
+
+        def f(kom, **kw):
+            nahty.append(" ".join(map(str, kom)) + str(kw.get("input") or ""))
+            return subprocess.CompletedProcess(kom, 0, json.dumps({"subtype": "success", "result": json.dumps({"tehtavat": [], "tonylle": ""})}), "")
+        with mock.patch.object(ajuri, "HYLATYT_AVOIMET", hae), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            ajuri.suunnittele(self.repo, self.tmp, {}, f, nyt=self.NYT)
+        self.virheet = err.getvalue()
+        return nahty[0]
+
+    def test_yhdistetty_putoaa_ja_avoin_jaa(self):
+        k = self.kehote(("mcp-doctor", 56), ("mcp-doctor", 57), avoimet={"mcp-doctor": {57}})
+        self.assertNotIn("mcp-doctor#56", k)
+        self.assertIn("mcp-doctor#57 commit f6d8ee42326e (ehdotettava nimi pr-57-f6d8ee4)", k)
+        self.assertEqual(self.kysytyt, ["mcp-doctor"])          # yksi luku per repo
+
+    def test_lukuvirhe_jattaa_listan_ennalleen_ja_kirjaa_vain_tyypin(self):
+        k = self.kehote(("mcp-doctor", 56), ("mcp-doctor", 57), virhe=OSError("salainen osoite"))
+        self.assertIn("mcp-doctor#56", k)
+        self.assertIn("mcp-doctor#57", k)
+        self.assertIn("mcp-doctor (OSError)", self.virheet)
+        self.assertNotIn("salainen", self.virheet)
+
+    def test_yhdistetyt_eivat_vie_avoimen_paikkaa_listalta(self):
+        prt = [("agentti-pohja", n) for n in range(1, ajuri.HYLATYT_MAX + 2)]
+        k = self.kehote(*prt, avoimet={"agentti-pohja": {ajuri.HYLATYT_MAX + 1}})
+        self.assertIn(f"agentti-pohja#{ajuri.HYLATYT_MAX + 1} ", k)
+
+
+class HylatytAvoimetLuku(unittest.TestCase):
+    """Oletusluku: vain tuore tai 304-vahvistettu koko lista kelpaa pudottamisen perusteeksi."""
+
+    def lue(self, data, tila):
+        with mock.patch("agentti.github_luku.raja_alussa"), \
+                mock.patch("agentti.github_luku.hae_json", return_value=(data, tila)) as hae:
+            tulos = ajuri.hylatyt_avoimet("mcp-doctor")
+        self.assertIn("/repos/tonyweckstrom1987/mcp-doctor/pulls?state=open&per_page=100", hae.call_args[0][0])
+        return tulos
+
+    def test_tuore_ja_304(self):
+        for tila in ("UUSI", "VALIMUISTI"):
+            self.assertEqual(self.lue([{"number": 57}], tila), {57})
+
+    def test_epavarma_vastaus_nostaa(self):
+        for data, tila in (([], "VANHA"), ({"message": "x"}, "UUSI"), ([{}], "UUSI"), ([{"number": n} for n in range(100)], "UUSI")):
+            with self.assertRaises(Exception):
+                self.lue(data, tila)
 
 
 class HylatytKasiteltyOhitetaanSuunnittelussa(Pohja):
