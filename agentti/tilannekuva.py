@@ -109,16 +109,40 @@ def mergatut_osio(hae=None, nyt=None):
     return "\n".join(rivit + virheet)
 
 
-def yojono_osio(perus):
+VANHA_RAJA_PAIVIA = 7
+VANHAT_OTSIKKO = "Vanhat (yli %d pv, ei ajankohtaisia)" % VANHA_RAJA_PAIVIA
+
+
+def _on_vanha(pvm, tanaan):
+    """Tosi, jos pvm (YYYY-MM-DD) on yli VANHA_RAJA_PAIVIA paivaa ennen tanaan-paivaa.
+    Puuttuva tai jasentymaton pvm kasitellaan tuoreena."""
+    if not isinstance(pvm, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", pvm):
+        return False
+    try:
+        d = datetime.strptime(pvm, "%Y-%m-%d").date()
+    except ValueError:
+        return False
+    return (tanaan - d).days > VANHA_RAJA_PAIVIA
+
+
+def yojono_osio(perus, tanaan=None):
     perus = Path(perus)
+    tanaan = tanaan or datetime.now(timezone.utc).date()
     tila = _json(perus / "tila.json", {})
     jono = _json(perus / "jono.json", {})
     rivit = ["# Yojono"]
     rivit.append("paivakatto: %s, kuukausikatto: %s" % (jono.get("paivakatto"), jono.get("kuukausikatto")))
     rivit.append("\n## Tehtavat (tila.json)")
+    vanhat = []
     for tid, s in sorted((tila.get("tehtavat") or {}).items()):
+        if _on_vanha(s.get("pvm"), tanaan):
+            vanhat.append("- %s: %s, yrityksia %s, pvm %s" % (tid, s.get("tila"), s.get("yrityksia"), s.get("pvm")))
+            continue
         rivit.append("- %s: %s, yrityksia %s, pvm %s, kulu %s, viesti: %s" % (
             tid, s.get("tila"), s.get("yrityksia"), s.get("pvm"), s.get("kulu"), str(s.get("viesti"))[:120]))
+    if vanhat:
+        rivit.append("\n## " + VANHAT_OTSIKKO)
+        rivit.extend(vanhat)
     rivit.append("\n## Jonossa mutta ei ajettu")
     ajettu = set((tila.get("tehtavat") or {}))
     for t in jono.get("tehtavat", []):

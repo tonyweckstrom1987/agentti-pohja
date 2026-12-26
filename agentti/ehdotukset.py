@@ -11,6 +11,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 
 from .lukko import kirjoita_atomisesti, lukittu
 
@@ -20,6 +21,28 @@ LAHTEET_MAX = 10
 LAHDE_MAX = 500
 ODOTTAVIA_MAX = 20
 TUNNUS_RE = re.compile(r"^[a-z][a-z0-9_-]{1,39}-\d{8}-\d{6}(-\d+)?$")
+
+
+# Merkit, jotka eivat nay paatteessa mutta joiden unicode-luokka ei kerro sita (taytemerkit, yhdistava liitin,
+# variaatiovalitsinten lisalohko ja tagilohkon varaamattomat koodipisteet).
+_NAKYMATTOMAT = re.compile("[\u034f\u115f\u1160\u180b-\u180f\u2065\u3164\uffa0\ufff0-\ufff8\U000e0000-\U000e0fff]")
+
+
+def nakyvaksi(teksti):
+    """Muuttaa ohjaus- ja nakymattomat merkit nakyvaksi tekstiksi (ESC -> \\x1b). Rivinvaihto ja sarkain sailyvat.
+    Vain tulostusta varten: agentin kirjoittama teksti ei saa ohjata omistajan paatetta eika piilottaa rivia."""
+    def merkki(c):
+        # Cc ohjausmerkit (C0, DEL, C1), Cf suunta- ja nollaleveat merkit, Cs surrogaatit, Zl/Zp rivinerottimet
+        if c in "\n\t" or not (unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") or _NAKYMATTOMAT.match(c)):
+            return c
+        n = ord(c)
+        return ("\\x%02x" if n <= 0xff else "\\u%04x" if n <= 0xffff else "\\U%08x") % n
+    return "".join(map(merkki, teksti))
+
+
+def _rivit(teksti):
+    """Vain \\n katkaisee rivin: str.splitlines katkaisisi myos ohjausmerkeista."""
+    return re.findall(r"[^\n]*\n|[^\n]+\Z", teksti)
 
 
 class EhdotusVirhe(Exception):
@@ -100,13 +123,19 @@ def luo(tila, agentti, vanha_ohje, ohje, perustelu, lahteet, nyt=None):
 
 
 def nayta(tila, tunnus, nykyinen_ohje):
-    """Palauttaa tekstin: perustelu, lahteet ja diff nykyisesta ohjeesta ehdotettuun."""
+    """Palauttaa tekstin: perustelu, lahteet ja diff nykyisesta ohjeesta ehdotettuun. Ohjausmerkit nakyvina."""
     d = _lue(_polku(tila, tunnus))
-    ero = "".join(difflib.unified_diff(nykyinen_ohje.splitlines(True), d["ohje"].splitlines(True), "nykyinen", "ehdotus"))
+    ero = "".join(difflib.unified_diff(_rivit(nykyinen_ohje), _rivit(d["ohje"]), "nykyinen", "ehdotus"))
     vanhentunut = d["tila"] == "odottaa" and tiiviste(nykyinen_ohje) != d["vanha_tiiviste"]
-    return "Ehdotus %s (%s)%s\nAgentti: %s, luotu %s\nPerustelu: %s\nLahteet: %s\n\n%s" % (
+    teksti = "Ehdotus %s (%s)%s\nAgentti: %s, luotu %s\nPerustelu: %s\nLahteet: %s\n\n%s" % (
         d["id"], d["tila"], " VANHENTUNUT (ohje on muuttunut)" if vanhentunut else "", d["agentti"], d["luotu"],
         d["perustelu"], ", ".join(d["lahteet"]) or "-", ero or "(ei eroa)")
+    # koko nakyma suodatetaan, jotta myos muut tiedostosta luetut kentat (id, agentti, luotu) ovat mukana
+    nakyva = nakyvaksi(teksti)
+    if nakyva != teksti:
+        nakyva = ("VAROITUS: ehdotuksessa on ohjaus- tai nakymattomia merkkeja, jotka on merkitty nakyviin "
+                  "(esim. \\x1b). Tarkista ennen hyvaksyntaa.\n" + nakyva)
+    return nakyva
 
 
 def _palauta_oikeudet(polku, ennen):

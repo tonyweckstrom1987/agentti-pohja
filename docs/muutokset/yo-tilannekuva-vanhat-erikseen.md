@@ -1,0 +1,1 @@
+- tilannekuva: yojono_osio erottaa yli 7 päivää vanhat tehtävät omaan "Vanhat"-osioonsa tiiviinä rivinä, jotta tarkkailijat eivät pidä marraskuun epäonnistumisia ajankohtaisina

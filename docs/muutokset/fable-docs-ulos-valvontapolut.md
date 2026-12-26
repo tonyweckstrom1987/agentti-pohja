@@ -1,0 +1,1 @@
+- claudejono: docs-ulos ei enaa kirjoita valvonnan tilaan (`claude-jono/valvonta/`: kuittaukset, halytyspeili, loydokset) eika pilvi-istuntojen tehtavataulukkoon (`claude-jono/fable/LUEMINUT.md`). Jonon agentti ei siis voi kuitata valvonnan loydosta pois tai lisata halytysrivia. Jono ei ole kirjoittanut naihin polkuihin kertaakaan, joten nykyinen tyo ei muutu.

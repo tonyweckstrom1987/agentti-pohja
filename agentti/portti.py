@@ -467,7 +467,8 @@ def hallinta(argv):
         if a.komento == "ehdotukset":
             rivit = ehdotukset.listaa(a.tila)
             for d in rivit:
-                print("%s  %s  %s" % (d["id"], d["luotu"], d["perustelu"][:80].replace("\n", " ")))
+                rivi = "%s  %s  %s" % (d["id"], d["luotu"], d["perustelu"][:80].replace("\n", " "))
+                print(ehdotukset.nakyvaksi(rivi))
             if not rivit:
                 print("ei odottavia ehdotuksia")
             return 0

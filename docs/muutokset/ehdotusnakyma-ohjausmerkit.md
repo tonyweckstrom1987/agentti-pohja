@@ -1,0 +1,1 @@
+- portti: komennot `nayta` ja `ehdotukset` näyttävät ehdotuksen ohjaus- ja näkymättömät merkit näkyvänä tekstinä (esim. `\x1b`) ja varoittavat niistä, jotta agentin kirjoittama teksti ei voi piilottaa diffin rivejä omistajan päätteellä. Tallennettu ehdotus ja hyväksyntä eivät muutu.

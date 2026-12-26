@@ -705,6 +705,11 @@ class PysyvaJonoTesti(unittest.TestCase):
         self.assertIn("OnCalendar=*-*-* 05:00:00 Europe/Helsinki", c)
         self.assertIn("Unit=yojono.service", a + c)
 
+    def test_ei_kehitys_testit_tehtavia_ennen_kayttokoetta(self):
+        """Paatos 25.12.: yojono ei tuota uusia testi-PR:ia ennen kayttokoetta. Poista tama testi vasta, kun paatos perutaan."""
+        testit = [x["id"] for x in self.lue()["tehtavat"] if x["tyyppi"] == "kehitys" and x.get("aihe") == "testit"]
+        self.assertEqual(testit, [])
+
     def test_katselmointi_ajetaan_ennen_halvempia_tehtavia(self):
         """28.-30.10.: katselmointi-agentti-pohja (2,50 USD) ohittui joka yo, koska tarkkailu ja kehitys kuluttivat paivakaton ensin.
         Jarjestys = prioriteetti, joten kallein tehtava ensimmaiseksi: tuore paiva (kulu 0) mahtuu aina ajoon."""

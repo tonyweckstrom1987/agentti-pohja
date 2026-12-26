@@ -1,0 +1,1 @@
+- yojono: toistuvat kehitys/testit-tehtävät (3) poistettu pysyvästä jonosta (`jono.pysyva.json`, 14 → 11 tehtävää), koska yöjono ei tuota uusia testi-PR:iä ennen käyttökoetta (päätös 25.12.). Tarkkailu, katselmoinnit, riippuvuuspäivitykset ja ideointi jäävät. Testi estää tehtävien paluun huomaamatta. Katot ennallaan.

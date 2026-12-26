@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from agentti import tilannekuva as tk
@@ -121,6 +121,29 @@ class OsioTesti(unittest.TestCase):
         self.assertIn("a: epaonnistui, yrityksia 1", teksti)
         self.assertIn("- b [ideointi] r", teksti)
         self.assertIn("PR: ei avattu", teksti)
+
+    def test_vanhat_erikseen_raja_ja_puuttuva_pvm(self):
+        def rivi(pvm):
+            r = {"tila": "epaonnistui", "yrityksia": 1, "kulu": 0.1, "viesti": "v"}
+            if pvm is not None:
+                r["pvm"] = pvm
+            return r
+        (self.t / "tila.json").write_text(json.dumps({"tehtavat": {
+            "raja7": rivi("2026-12-17"), "raja8": rivi("2026-12-16"), "tuore": rivi("2026-12-23"),
+            "ilman": rivi(None), "rikki": rivi("eilen"), "vanha": rivi("2026-11-17")}}))
+        ulos = tk.yojono_osio(self.t, tanaan=date(2026, 12, 24))
+        tuoreet, vanhat = ulos.split("## " + tk.VANHAT_OTSIKKO)
+        for tid in ("raja7", "tuore", "ilman", "rikki"):
+            self.assertIn("- %s: " % tid, tuoreet)
+            self.assertNotIn("- %s: " % tid, vanhat)
+        for tid in ("raja8", "vanha"):
+            self.assertIn("- %s: " % tid, vanhat)
+            self.assertNotIn("- %s: " % tid, tuoreet)
+        self.assertNotIn("viesti", vanhat.split("## Jonossa")[0])
+
+    def test_ei_vanhoja_ei_otsikkoa(self):
+        (self.t / "tila.json").write_text(json.dumps({"tehtavat": {"a": {"tila": "ok", "pvm": "2026-12-24"}}}))
+        self.assertNotIn(tk.VANHAT_OTSIKKO, tk.yojono_osio(self.t, tanaan=date(2026, 12, 24)))
 
     def test_kulut_osio(self):
         self.assertIn("yojono 2026-10-23: 1.5", tk.kulut_osio(self.t, None))

@@ -1163,7 +1163,11 @@ DOCS_NIMI_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
 OHJAUSPOLUT = (f"{JONO}/varjo/tehtavat/", f"{JONO}/varjo/tulokset.txt",
                f"{JONO}/yllapito/tehtavat/", f"{JONO}/yllapito/muutokset/", f"{JONO}/yllapito/jatka.txt",
                f"{JONO}/laatu/pyynto.txt", f"{JONO}/laatu/vastaus.txt",
-               f"{JONO}/pohdinta-vastaukset.md", f"{JONO}/faktat.md", f"{JONO}/valitavoitteet.md", f"{JONO}/palaute.md")
+               f"{JONO}/pohdinta-vastaukset.md", f"{JONO}/faktat.md", f"{JONO}/valitavoitteet.md", f"{JONO}/palaute.md",
+               # Valvonnan tila (Fable-tehtava 82, 24.12.2026): kuitatut.txt vaientaa valvonnan loydoksen ja halytykset.txt on
+               # isannan halytyspeili, joten jonon agentti ei kuittaa omia loydoksiaan eika kirjoita halytysriveja. Sama koskee
+               # pilvi-istuntojen tehtavataulukkoa. Jono ei ole kirjoittanut naihin kertaakaan 1.11.-23.12.2026 (docs-repon historia).
+               f"{JONO}/valvonta/", f"{JONO}/fable/LUEMINUT.md")
 
 
 def vapaa_docs_polku(suht):
@@ -1175,6 +1179,55 @@ def vapaa_docs_polku(suht):
     kielletyt = (f"{JONO}/tehtavat/", f"{JONO}/tulokset/", f"{JONO}/isanta-kasin/", f"{JONO}/korjaukset/", f"{JONO}/kompassi.md",
                  OPIT, f"{JONO}/sunnuntaiehdotukset.md") + OHJAUSPOLUT
     return not any(suht == k or suht.startswith(k) for k in kielletyt)
+
+
+# Asennusskriptit ovat vain lisattavissa (Tonyn paatos 24.12.2026, Fable-tehtava 18 loydos 5 ja tehtava 72). Tony ajaa kansion
+# skriptit/ tiedostoja isannalla rootina ja vertaa niita samassa kansiossa oleviin tiivisteisiin. Jos agentti saisi muuttaa
+# olemassa olevaa tiedostoa, se voisi vaihtaa seka skriptin etta tiivisteen jo tarkastetun paketin alta. Uusi tiedosto ja
+# uusi kansio kelpaavat kuten ennen; korjattu versio tehdaan uuteen kansioon tai uudella nimella.
+VAIN_LISAYS = (f"{JONO}/skriptit/",)
+VAIN_LISAYS_SYY = ("olemassa olevaa tiedostoa ei muuteta kansiossa skriptit/ (vain uudet tiedostot): "
+                   "tee korjattu versio uuteen kansioon tai uudella nimella")
+
+
+_EI_LUETTAVISSA = object()      # polku on HEADin puussa, mutta sisaltoa ei saatu luettua
+
+
+def _git_head(repo, suht):
+    """(on_git_repo, sisalto | None | _EI_LUETTAVISSA): tiedoston sisalto docs-repon HEAD-commitissa. Tarkistus tehdaan gitin tilasta eika
+    tyopuusta: tyopuusta poistettu seurattu tiedosto on yha olemassa, ja tyopuuhun jaanyt seuraamaton tiedosto ei ole."""
+    try:
+        r = subprocess.run(["git", "-C", str(repo), "cat-file", "blob", "HEAD:" + suht], capture_output=True, timeout=30, check=False)
+        if r.returncode == 0:
+            return True, r.stdout
+        # cat-file epaonnistui. Vain puuttuva polku tarkoittaa "uusi tiedosto": se varmistetaan puusta erikseen. Jos polku on
+        # HEADin puussa mutta sisaltoa ei saatu (vioittunut objekti, lukuvirhe), tiedosto ON olemassa eika sita saa korvata
+        # (tarkastus 25.12.2026, #649 loydos 2: suoja ei saa pettaa sallivaan suuntaan).
+        r = subprocess.run(["git", "-C", str(repo), "ls-tree", "-z", "HEAD", "--", suht], capture_output=True, timeout=30, check=False)
+        if r.returncode != 0:
+            return False, None                                  # HEADia tai puuta ei saatu luettua: ratkaisee tyopuu
+        return True, (_EI_LUETTAVISSA if r.stdout else None)
+    except (OSError, subprocess.SubprocessError):
+        return False, None
+
+
+def vain_lisays(repo, suht, data):
+    """Vain-lisays-polun paatos: "kirjoita" (uusi tiedosto), "sama" (sisalto on jo repossa: ei muutosta) tai "esta".
+    Docs-repossa ratkaisee HEAD-commit. Jos git ei vastaa (ei repo, virhe), ratkaisee tyopuu: olemassa oleva nimi estaa."""
+    on_repo, vanha = _git_head(repo, suht)
+    if on_repo:
+        if vanha is None:
+            return "kirjoita"
+        if vanha is _EI_LUETTAVISSA:
+            return "esta"
+        return "sama" if vanha == data else "esta"
+    kohde = Path(repo) / suht
+    if not os.path.lexists(kohde):
+        return "kirjoita"
+    try:
+        return "sama" if kohde.is_file() and kohde.read_bytes() == data else "esta"
+    except OSError:
+        return "esta"
 
 
 def _linkki_polussa(repo, suht):
@@ -1261,8 +1314,20 @@ def poimi_docs_ulos(kaista_hak, repo, env, suorita=subprocess.run, ohitetut=None
                     # Repoon committoitu hakemistolinkki veisi rootin kirjoituksen repon ulkopuolelle (myos mkdir).
                     ohitetut.append((suht, "kohde on symlinkki"))
                     continue
-                kohde.parent.mkdir(parents=True, exist_ok=True)
-                kohde.write_bytes(data)
+                if suht.startswith(VAIN_LISAYS):
+                    paatos = vain_lisays(repo, suht, data)
+                    if paatos == "esta":
+                        ohitetut.append((suht, VAIN_LISAYS_SYY))
+                        continue
+                    if paatos == "sama" and kohde.is_file() and not kohde.is_symlink() and kohde.read_bytes() == data:
+                        continue                                # sama sisalto: ei muutosta, ei ilmoitusta
+                try:
+                    kohde.parent.mkdir(parents=True, exist_ok=True)
+                    kohde.write_bytes(data)
+                except OSError as virhe:
+                    # Esim. hakemisto tiedoston tilalla: yksi tiedosto ei keskeyta muita eika jata puolikasta jalkea huomaamatta.
+                    ohitetut.append((suht, "kirjoitus ei onnistunut (" + type(virhe).__name__ + ")"))
+                    continue
                 kopioidut.append(kohde)
         return kopioidut
     except (OSError, subprocess.SubprocessError, tarfile.TarError) as virhe:

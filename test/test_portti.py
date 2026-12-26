@@ -644,6 +644,86 @@ class HallintaTesti(unittest.TestCase):
             portti._agentti_tunnuksesta(agentit, "x-20261027-101010")
 
 
+class OhjausmerkkiTesti(unittest.TestCase):
+    """Ehdotuksen kentat ovat agentin kirjoittamaa tekstia: omistajan paatteelle ei saa paasta ohjausmerkkeja."""
+
+    def setUp(self):
+        self.d = tee_hakemisto()
+        self.tila = os.path.join(self.d, "tila")
+        os.makedirs(self.tila)
+        self.cfg = os.path.join(self.d, "portti.json")
+
+    def luo(self, ohje="Uusi ohje\n", perustelu="syy", lahteet=(), vanha="Olet tutkija.\n"):
+        return ehdotukset.luo(self.tila, "tutkija", vanha, ohje, perustelu, list(lahteet))
+
+    def nayta(self, tunnus, vanha="Olet tutkija.\n"):
+        return ehdotukset.nayta(self.tila, tunnus, vanha)
+
+    def aja(self, *argv):
+        ulos = io.StringIO()
+        with contextlib.redirect_stdout(ulos):
+            koodi = portti.main(list(argv) + ["--config", self.cfg, "--tila", self.tila])
+        return koodi, ulos.getvalue()
+
+    def tarkista_nakyva(self, teksti, merkki, nakyva):
+        self.assertNotIn(merkki, teksti)
+        self.assertIn(nakyva, teksti)
+        self.assertTrue(teksti.startswith("VAROITUS:"), teksti[:80])
+        self.assertEqual(teksti.count("VAROITUS:"), 1)
+
+    def test_esc_perustelussa_lahteessa_ja_diffissa(self):
+        for kentta in ({"perustelu": "a\x1b[2Kb"}, {"lahteet": ["a\x1b[2Kb"]}, {"ohje": "a\x1b[2Kb\n"}):
+            with self.subTest(kentta=list(kentta)):
+                self.tarkista_nakyva(self.nayta(self.luo(**kentta)), "\x1b", "a\\x1b[2Kb")
+
+    def test_muut_nakymattomat_merkit(self):
+        tapaukset = (("\r", "\\x0d"), ("\x08", "\\x08"), ("\x7f", "\\x7f"), ("\x9b", "\\x9b"), ("\x85", "\\x85"),
+                     ("\u202e", "\\u202e"), ("\u2066", "\\u2066"), ("\u200f", "\\u200f"), ("\u200b", "\\u200b"),
+                     ("\ufeff", "\\ufeff"), ("\u2028", "\\u2028"), ("\u3164", "\\u3164"), ("\U000e0041", "\\U000e0041"))
+        for merkki, nakyva in tapaukset:
+            with self.subTest(nakyva=nakyva):
+                t = self.nayta(self.luo(ohje="alku%sloppu\n" % merkki))
+                self.tarkista_nakyva(t, merkki, "+alku%sloppu\n" % nakyva)
+
+    def test_pelkka_rivinvaihtomerkin_ero_nakyy(self):
+        vanha = "eka\ntoka\n"
+        t = self.nayta(self.luo(ohje="eka\r\ntoka\n", vanha=vanha), vanha)
+        self.assertIn("-eka\n+eka\\x0d\n", t)
+
+    def test_tavallinen_teksti_ennallaan_ilman_varoitusta(self):
+        teksti = "\u00c4\u00e4kk\u00f6set \u00e5\u00e4\u00f6 \u00c5\u00c4\u00d6, sarkain\t ja \u20ac \u2013 \u201dlainaus\u201d"
+        t = self.nayta(self.luo(ohje=teksti + "\n", perustelu=teksti + "\ntoinen rivi", lahteet=[teksti]))
+        self.assertNotIn("VAROITUS", t)
+        self.assertTrue(t.startswith("Ehdotus tutkija-"))
+        self.assertIn("Perustelu: " + teksti + "\ntoinen rivi\n", t)
+        self.assertIn("Lahteet: " + teksti + "\n", t)
+        self.assertIn("+" + teksti + "\n", t)
+
+    def test_ehdotuslista(self):
+        self.luo(perustelu="a\x1b[1Ab\rc\u202ed\ne")
+        koodi, ulos = self.aja("ehdotukset")
+        self.assertEqual(koodi, 0)
+        self.assertIn("a\\x1b[1Ab\\x0dc\\u202ed e\n", ulos)
+        for merkki in ("\x1b", "\r", "\u202e"):
+            self.assertNotIn(merkki, ulos)
+
+    def test_tallennettu_ehdotus_ja_hyvaksynta_ennallaan(self):
+        ohje = "uusi\x1b[2K ohje\u200b\n"
+        tunnus = self.luo(ohje=ohje)
+        polku = os.path.join(self.tila, "ehdotukset", tunnus + ".json")
+        with open(polku, "rb") as f:
+            ennen = f.read()
+        self.assertEqual(self.aja("nayta", tunnus)[0], 0)
+        with open(polku, "rb") as f:
+            self.assertEqual(f.read(), ennen)
+        ohjepolku = os.path.join(self.d, "ohje.md")
+        with open(ohjepolku, "w", encoding="utf-8") as f:
+            f.write("Olet tutkija.\n")
+        ehdotukset.hyvaksy(self.tila, tunnus, ohjepolku)
+        with open(ohjepolku, encoding="utf-8") as f:
+            self.assertEqual(f.read(), ohje)
+
+
 class MainKaynnistysTesti(unittest.TestCase):
     def env(self, avain):
         d = tee_hakemisto()

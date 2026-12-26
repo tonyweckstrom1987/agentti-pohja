@@ -1,7 +1,7 @@
 {
   "paivakatto": 5.0,
   "kuukausikatto": 100.0,
-  "pysaytetty": "llm-stopcheck ja evalkit pysaytetty, A1049, 22.11. Niiden tehtavat poistettu jonosta; historia tila.jsonissa ja raporteissa ennallaan.",
+  "pysaytetty": "llm-stopcheck ja evalkit pysaytetty, A1049, 22.11. Niiden tehtavat poistettu jonosta; historia tila.jsonissa ja raporteissa ennallaan. Toistuvat kehitys/testit-tehtavat (3) poistettu jonosta 25.12.: ei uusia testi-PR:ia ennen kayttokoetta.",
   "tehtavat": [
     {
       "id": "katselmointi-agentti-pohja",
@@ -41,30 +41,6 @@
       "budjetti": 0.8,
       "teema": "kasvu",
       "toisto_pv": 3
-    },
-    {
-      "id": "kehitys-testit-agentti-pohja",
-      "tyyppi": "kehitys",
-      "repo": "agentti-pohja",
-      "aihe": "testit",
-      "budjetti": 1.2,
-      "toisto_pv": 3
-    },
-    {
-      "id": "kehitys-testit-mcp-model-router",
-      "tyyppi": "kehitys",
-      "repo": "mcp-model-router",
-      "aihe": "testit",
-      "budjetti": 1.2,
-      "toisto_pv": 4
-    },
-    {
-      "id": "kehitys-testit-ai-pr-reviewer-action",
-      "tyyppi": "kehitys",
-      "repo": "ai-pr-reviewer-action",
-      "aihe": "testit",
-      "budjetti": 1.0,
-      "toisto_pv": 5
     },
     {
       "id": "katselmointi-mcp-model-router",
