@@ -1454,10 +1454,27 @@ def _odottavat_rivi(nimet, enintaan=ELONMERKKI_NIMIA):
     return f"{len(nimet)} ({', '.join(_siisti(n, 80) for n in nimet[:enintaan])}{f' ja {loput} muuta' if loput > 0 else ''})"
 
 
-def elonmerkki(repo, tila_viesti, nyt=None, vali_s=ELONMERKKI_VALI_S):
+def _kayttoonotto_rivi(ero):
+    """Elonmerkin rivi: ovatko ajurit jaljessa mainista. `ero` palauttaa tekstin, None = ajan tasalla. Virhe ei kaada elonmerkkia."""
+    try:
+        teksti = ero()
+    except Exception as virhe:
+        teksti = f"ei selvinnyt ({type(virhe).__name__})"
+    return "- Kayttoonotto: " + (_siisti(teksti) if teksti else "ajan tasalla") + "\n"
+
+
+def kayttoonoton_ero():
+    """Sama lahde kuin aamukoosteessa. Tuonti vasta taalla, koska aamukooste tuo ajurin."""
+    from . import aamukooste
+    return aamukooste.yhdista_erot(aamukooste.kayttoonotto_ero_rivi, aamukooste.skriptikopio_ero_rivi)
+
+
+def elonmerkki(repo, tila_viesti, nyt=None, vali_s=ELONMERKKI_VALI_S, ero=None):
     """Hiljainen jono (ei tuloksia eika uusia tehtavia) pushaa claude-jono/elonmerkki.md:n enintaan kerran vali_s:ssa.
     Ulkoinen valvoja (pilvi-istunto) erottaa nain hiljaisen jonon sammuneesta palvelimesta: 21.11.2026 kaistat 1-2
     olivat 4 h hiljaa (jonossa vain Aivo-tehtavia, 'jono riittaa'), mika nayttaa ulospain samalta kuin sahkokatko.
+    `ero` = kayttoonoton eron lahde (kutsuttava); silloin tiedostoon tulee rivi "Kayttoonotto", jonka pilvi-Clauden
+    valvonta.py lukee (29.12.2026: yhdistetty koodi luultiin kaytossa olevaksi kolme kertaa samana paivana).
     Palauttaa True, jos elonmerkki pushattiin. Virhe ei kaada ajoa (elonmerkki on sivutoiminto)."""
     nyt = nyt or datetime.now().astimezone()
     try:
@@ -1473,7 +1490,8 @@ def elonmerkki(repo, tila_viesti, nyt=None, vali_s=ELONMERKKI_VALI_S):
                      "Ajuri kirjoittaa taman, kun jono on ollut hiljaa (ei tuloksia eika tehtavia) vahintaan "
                      f"{vali_s // 3600} h. Ulkoinen valvoja lukee commitin ajan.\n\n"
                      f"- Aika: {nyt.isoformat(timespec='minutes')}\n- Kone: {kone}\n- Kaistan 1 tila: {tila_viesti}\n"
-                     f"- Tekemattomia tehtavia: {_odottavat_rivi(odottavat)}\n", encoding="utf-8")
+                     f"- Tekemattomia tehtavia: {_odottavat_rivi(odottavat)}\n"
+                     + (_kayttoonotto_rivi(ero) if ero else ""), encoding="utf-8")
         return bool(julkaise(repo, [p], "claude-jono: elonmerkki"))
     except (JonoVirhe, OSError, subprocess.SubprocessError) as virhe:
         # likainen tyopuu estaisi seuraavan pull --rebasen: palautetaan tiedosto (tai poistetaan uusi)
@@ -2440,7 +2458,7 @@ def main(argv=None):
                 viesti = aja(repo, tyohak, laheta=laheta_telegram, kaista=a.kaista, aivo_arvioija=varjoarvioija())
             print(viesti)
             if a.kaista == 1 and isinstance(viesti, str) and viesti.startswith("jono"):
-                elonmerkki(repo, viesti)   # hiljainen jono: ulkoinen valvoja nakee, etta palvelin on paalla
+                elonmerkki(repo, viesti, ero=kayttoonoton_ero)   # hiljainen jono: ulkoinen valvoja nakee, etta palvelin on paalla
             if a.kaista == 1:
                 vie_telegram_kirjaus(repo)   # Telegram-viestit pilvi-Claudelle (claude-jono/halytykset/telegram-ct115.md)
                 siivoa_koeymparistot(repo.parent, tyohak)   # kerran vuorokaudessa, oletuksena kuiva-ajo

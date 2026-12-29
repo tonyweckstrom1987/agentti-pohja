@@ -1,0 +1,1 @@
+- Elonmerkki: uusi rivi "Kayttoonotto" kertoo, ovatko CT115:n ajurit jäljessä mainista (sama lähde kuin aamukoosteessa). Pilvi-Clauden valvonta lukee rivin docs-reposta.

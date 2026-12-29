@@ -143,3 +143,37 @@ class ElonmerkinTekemattomat(Pohja):
         self.assertEqual(ajuri._odottavat_rivi([]), "0")
         self.assertEqual(ajuri._odottavat_rivi(["a.md"]), "1 (a.md)")
         self.assertEqual(ajuri._odottavat_rivi(["a.md", "b\n# x.md", "c.md"]), "3 (a.md, b?# x.md, c.md)")
+
+
+class Kayttoonotto(Pohja):
+    """Elonmerkki kertoo, ovatko ajurit jaljessa mainista (29.12.2026: yhdistetty ei ole sama kuin kaytossa)."""
+
+    def rivi(self, ero):
+        nyt = datetime.now().astimezone() + timedelta(hours=3)
+        self.assertTrue(ajuri.elonmerkki(self.repo, "jono tyhja", nyt=nyt, ero=ero))
+        teksti = (self.repo / "claude-jono" / "elonmerkki.md").read_text(encoding="utf-8")
+        return [r for r in teksti.splitlines() if r.startswith("- Kayttoonotto:")]
+
+    def test_jaljessa_nakyy(self):
+        self.assertEqual(self.rivi(lambda: "ajurit j\u00e4ljess\u00e4 mainista: agentti-pohja 2 committia (PR #1)"),
+                         ["- Kayttoonotto: ajurit j\u00e4ljess\u00e4 mainista: agentti-pohja 2 committia (PR #1)"])
+
+    def test_ajan_tasalla(self):
+        self.assertEqual(self.rivi(lambda: None), ["- Kayttoonotto: ajan tasalla"])
+
+    def test_ilman_lahdetta_ei_rivia(self):
+        self.assertEqual(self.rivi(None), [])
+
+    def test_virhe_ei_kaada_eika_nayta_viestia(self):
+        def rikki():
+            raise RuntimeError("salainen polku")
+        self.assertEqual(self.rivi(rikki), ["- Kayttoonotto: ei selvinnyt (RuntimeError)"])
+
+    def test_rivinvaihto_ei_tee_uutta_rivia(self):
+        self.assertEqual(self.rivi(lambda: "a\n- Kayttoonotto: ajan tasalla"), ["- Kayttoonotto: a?- Kayttoonotto: ajan tasalla"])
+
+    def test_oletuslahde_yhdistaa_aamukoosteen_lahteet(self):
+        from claudejono import aamukooste
+        with mock.patch.object(aamukooste, "kayttoonotto_ero_rivi", return_value="A"), \
+                mock.patch.object(aamukooste, "skriptikopio_ero_rivi", return_value="B"):
+            self.assertEqual(ajuri.kayttoonoton_ero(), "A; B")
