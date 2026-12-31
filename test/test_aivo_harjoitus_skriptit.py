@@ -66,6 +66,7 @@ SKRIPTIT = {
     "peru-ajoverkko.sh": ([], {}, []),
     "luo-ajokontti.sh": (["--ajo", "124"], VERKKO, ["AJOSILTA", "AJO_IP", "AJO_GW", "NIMIPALVELIN", "INTERNET_TESTI"]),
     "luo-kohdekontti.sh": (["--kohde", "125"], VERKKO, ["KOHDESILTA", "KOHDE_IP", "KOHDE_GW", "INTERNET_TESTI"]),
+    "lisaa-skannerit.sh": (["--ajo", "124"], VERKKO, ["AJOSILTA", "AJO_IP", "NIMIPALVELIN", "INTERNET_TESTI"]),
     "puhdas.sh": (["--ajo", "124", "--kohde", "125"], VERKKO, ["AJOSILTA", "KOHDESILTA"]),
     "nollaa.sh": (["--ajo", "124", "--kohde", "125"], VERKKO,
                   ["AJOSILTA", "KOHDESILTA", "AJO_IP", "AJO_GW", "KOHDE_IP", "KOHDE_GW", "INTERNET_TESTI"]),
@@ -81,6 +82,7 @@ KIRJASTO = "yhteiset.sh"  # ladataan muista skripteista, ei ajeta itsenaisesti
 PAKOLLISET_ARGUMENTIT = {
     "luo-ajokontti.sh": [([], "CT-numero")],
     "luo-kohdekontti.sh": [([], "CT-numero")],
+    "lisaa-skannerit.sh": [([], "anna --ajo")],
     "puhdas.sh": [(["--kohde", "125"], "CT-numero"), (["--ajo", "124"], "CT-numero")],
     "nollaa.sh": [(["--ajo", "124"], "CT-numero"), (["--kohde", "125"], "CT-numero")],
     "peru-kontit.sh": [([], "anna --ajo")],
