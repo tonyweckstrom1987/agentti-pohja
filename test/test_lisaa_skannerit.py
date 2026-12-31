@@ -36,7 +36,7 @@ def _ymparisto(tmp):
             os.symlink(p, bindir / nimi)
     for kielletty in PIILOTETUT:
         if shutil.which(kielletty):
-            # varmista ettei se vuoda PATHiin: ei linkitetä
+            # varmista ettei se vuoda PATHiin: ei linkiteta
             pass
     env = dict(os.environ)
     env["PATH"] = str(bindir)
