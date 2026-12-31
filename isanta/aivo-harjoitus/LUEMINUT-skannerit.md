@@ -38,7 +38,33 @@ ssh root@100.87.110.22 "pct rollback 128 ennen-skannerit-<aika>"
 ```
 Onnistuneen ajon jälkeen snapshotin voi poistaa: `pct delsnapshot 128 ennen-skannerit-<aika>`.
 
+## ZAP (headless) — erillinen skripti lisaa-zap.sh (aja skannerien jälkeen)
+ZAP ei ole Debianin paketti: isäntä hakee tarballin, tarkistaa sha256 ja työntää sen konttiin
+(`pct push`) — konttiin ei avata uutta verkkoa. Java tulee apt-ikkunasta. Pinnattu ZAP 2.17.0.
+
+1) Haku + sha256 (lisää lisaa-zap.sh samaan kansioon; yhteiset.sh on jo haettu yllä):
+```powershell
+ssh root@100.87.110.22 "set -e; d=/root/aivo-kontit/aivo-harjoitus; b=yo/lisaa-skannerit-ct128; curl -fsSL \"https://raw.githubusercontent.com/tonyweckstrom1987/agentti-pohja/\$b/isanta/aivo-harjoitus/lisaa-zap.sh\" -o \"\$d/lisaa-zap.sh\"; sha256sum \$d/lisaa-zap.sh"
+```
+Odotettu summa (jos ei täsmää, älä jatka):
+```
+cc10d4567f0041f35c25be30ba12c7a6cd8cf79b0082f0c5fa4ccf0a33829b5f  lisaa-zap.sh
+```
+2) Kuiva-ajo:
+```powershell
+ssh root@100.87.110.22 "cd /root/aivo-kontit/aivo-harjoitus && bash lisaa-zap.sh --ajo 128 --kuiva"
+```
+3) Varsinainen ajo (lataa ~250 MB isännälle + apt java, kestää muutaman minuutin):
+```powershell
+ssh root@100.87.110.22 "cd /root/aivo-kontit/aivo-harjoitus && bash lisaa-zap.sh --ajo 128 --aja"
+```
+Odotettu lopuksi: "OK ZAP sha256 tasmaa (2.17.0)" → Java-asennus → "OK asennusikkuna suljettu" →
+"OK ei internetia ikkunan sulkemisen jalkeen (...:443 estetty)" → "OK ei sudoa" → "OK ZAP asennettu:
+/opt/zap/zap.sh (versio 2.17.0), java laytyy" → "== valmis". Peruutus: `pct rollback 128 ennen-zap-<aika>`.
+
+Huom ZAP:sta: eristetyssä kontissa ZAP ei voi päivittää lisäosia (ei internetiä) — aja agentilla
+`-silent`-lipulla (ei lisäosapäivityksiä). Aktiivinen/passiivinen skannaus kohdetta vastaan toimii silti.
+
 ## Huom
 - Asennusikkuna sulkeutuu aina (trap + nft timeout 1h varaverkkona), ja eristys todennetaan lopuksi (ei internetiä).
-- ZAP ei ole mukana (ei Debianin paketti). Jos haluat ZAP:n, se on erikseen (laajempi ikkuna + Java) — kerro, niin suunnittelen.
 - Maksullinen Juice Shop -ajo (skannerien käyttö agentilla) on eri vaihe ja vaatii erillisen kyllä (A1291).
