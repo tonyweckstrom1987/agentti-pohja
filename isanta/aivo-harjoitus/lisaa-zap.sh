@@ -82,9 +82,12 @@ aja pct snapshot "$CT" "$SNAP" --description "ennen ZAP-asennusta (lisaa-zap.sh)
 echo "== 3 ZAP-tarballin haku ISANNALLA + sha256 (ei kontin verkkoa)"
 HOSTTMP="$AIVO_KONTIT_DIR/zap"
 aja mkdir -p "$HOSTTMP"
-aja curl -fL --retry 3 -o "$HOSTTMP/$ZAP_TIEDOSTO" "$ZAP_URL"
+aja curl -fL --retry 3 --connect-timeout 20 --max-time 600 -o "$HOSTTMP/$ZAP_TIEDOSTO" "$ZAP_URL"
 if [ -z "$KUIVA" ]; then
-  echo "$ZAP_SHA256  $HOSTTMP/$ZAP_TIEDOSTO" | sha256sum -c - || virhe "ZAP-tarballin sha256 ei tasma (odotettu $ZAP_SHA256)"
+  if ! echo "$ZAP_SHA256  $HOSTTMP/$ZAP_TIEDOSTO" | sha256sum -c -; then
+    rm -f "$HOSTTMP/$ZAP_TIEDOSTO"
+    virhe "ZAP-tarballin sha256 ei tasma (odotettu $ZAP_SHA256); viallinen lataus poistettu"
+  fi
   echo "OK ZAP sha256 tasmaa ($ZAP_VERSIO)"
 else
   echo "KUIVA: sha256 -c $ZAP_SHA256 (ohitettu, ei ladattu)"

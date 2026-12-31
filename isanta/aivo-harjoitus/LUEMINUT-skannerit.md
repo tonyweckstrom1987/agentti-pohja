@@ -48,7 +48,7 @@ ssh root@100.87.110.22 "set -e; d=/root/aivo-kontit/aivo-harjoitus; b=yo/lisaa-s
 ```
 Odotettu summa (jos ei täsmää, älä jatka):
 ```
-cc10d4567f0041f35c25be30ba12c7a6cd8cf79b0082f0c5fa4ccf0a33829b5f  lisaa-zap.sh
+937864f9e95c4b9826bc114ab1999e51dc7aab3d894b2e71a0c63ec8acafe57e  lisaa-zap.sh
 ```
 2) Kuiva-ajo:
 ```powershell
