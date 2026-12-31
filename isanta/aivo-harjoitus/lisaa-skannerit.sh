@@ -52,7 +52,8 @@ sulje_ikkuna() {
       || echo "OK asennusikkuna oli jo vanhentunut"
   fi
 }
-trap 'r=$?; sulje_ikkuna; lopeta_loki; exit $r' EXIT
+SNAP_OTETTU=""
+trap 'r=$?; sulje_ikkuna; if [ "$r" != 0 ] && [ -n "$SNAP_OTETTU" ]; then echo "HUOM: ajo keskeytyi (rc=$r). Peruutus tarvittaessa: pct rollback '"$CT"' '"$SNAP"'"; fi; lopeta_loki; exit $r' EXIT
 
 echo "== 1 tarkistukset (vain luku)"
 tarkista_olemassa "$CT"
@@ -74,6 +75,7 @@ if voi_tarkistaa "snapshot $SNAP"; then
   snapshot_on "$CT" "$SNAP" && virhe "snapshot $SNAP on jo olemassa"
 fi
 aja pct snapshot "$CT" "$SNAP" --description "ennen skannerien asennusta (lisaa-skannerit.sh)"
+[ -n "$KUIVA" ] || SNAP_OTETTU=1
 
 echo "== 3 kontti kaynnissa"
 if voi_tarkistaa "CT$CT tila"; then
@@ -108,8 +110,13 @@ if [ -z "$KUIVA" ]; then
     nmap --version 2>/dev/null | head -n1
     ffuf -V 2>/dev/null | head -n1 || true
     nikto -Version 2>/dev/null | sed -n "1,2p" || true
-    sqlmap --version 2>/dev/null | head -n1 || true
-    for p in nikto sqlmap; do dpkg -s "$p" >/dev/null 2>&1 && echo "$p asennettu: $(dpkg -s "$p" | sed -n "s/^Version: //p")" || echo "VIRHE: $p puuttuu"; done'
+    sqlmap --version 2>/dev/null | head -n1 || true' || true
+  # Varmista etta jokainen pyydetty skanneri todella asentui; muuten kaadu (snapshot jaa peruutusta varten).
+  for p in $SKANNERIT; do
+    pct exec "$CT" -- dpkg -s "$p" >/dev/null 2>&1 \
+      && echo "OK $p asennettu: $(pct exec "$CT" -- dpkg -s "$p" | sed -n 's/^Version: //p')" \
+      || virhe "$p ei asentunut"
+  done
 else
   echo "KUIVA: tarkista_olemassa/lukko/config/nft, snapshot $SNAP, asennus ($SKANNERIT), eristystodennus ($INTERNET_TESTI:443 estetty), versiot nmap/ffuf/nikto/sqlmap"
 fi
