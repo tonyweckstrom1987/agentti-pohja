@@ -39,21 +39,81 @@ SNAP=${SNAP:-ennen-skannerit-$(date +%Y%m%d-%H%M%S)}
 
 aloita lisaa-skannerit
 
+# -- tarkistusfunktiot (samat rivit: lisaa-skannerit.sh ja lisaa-zap.sh)
+# Kolme lopputulosta: loytyi, ei loytynyt, tarkistus ei onnistunut. Vain "ei loytynyt" kelpaa.
+# Tulos luetaan kontin tulostamasta sanasta, koska pct exec voi epaonnistua samalla
+# paluukoodilla 1, jolla komento kertoo "ei loytynyt".
+vaadi_ei_ohjelmaa() {  # CT OHJELMA...
+  local id=$1 tulos; shift
+  tulos=$(pct exec "$id" -- sh -c '
+    for o in "$@"; do
+      if command -v "$o" >/dev/null 2>&1; then echo "LOYTYI $o"; exit 0; fi
+    done
+    echo EI-LOYTYNYT' sh "$@") || virhe "ohjelmatarkistus ei onnistunut CT$id:ssa ($*): tulosta ei tiedeta"
+  case "$tulos" in
+    EI-LOYTYNYT) return 0 ;;
+    "LOYTYI "*) virhe "kontissa CT$id on kielletty ohjelma: ${tulos#LOYTYI }" ;;
+    *) virhe "ohjelmatarkistus ei onnistunut CT$id:ssa ($*): odottamaton tuloste" ;;
+  esac
+}
+# Ajoverkon nft-saannot pudottavat paketit, joten estetty yhteys nakyy aikakatkaisuna (124) tai
+# puuttuvana reittina. Muu virhe (myos "refused" = joku vastasi) ei todista eristysta.
+vaadi_ei_yhteytta() {  # CT OSOITE PORTTI
+  local id=$1 tulos
+  tulos=$(pct exec "$id" -- sh -c '
+    rc=0
+    v=$(LC_ALL=C timeout 7 bash -c "exec 3<>/dev/tcp/\$0/\$1" "$1" "$2" 2>&1) || rc=$?
+    case "$rc:$v" in
+      0:*) echo AUKI ;;
+      124:*|1:*"Network is unreachable"*|1:*"No route to host"*|1:*"Connection timed out"*) echo ESTETTY ;;
+      *) echo "EPASELVA rc=$rc $v" ;;
+    esac' sh "$2" "$3") || virhe "verkkokoe ei onnistunut CT$id:ssa: eristysta ei todennettu"
+  case "$tulos" in
+    ESTETTY) return 0 ;;
+    AUKI) virhe "internet auki ikkunan jalkeen" ;;
+    *) virhe "verkkokoe ei onnistunut CT$id:ssa: eristysta ei todennettu ($tulos)" ;;
+  esac
+}
+
 # Asennusikkuna avataan nft-joukkoon $NFT_ASENNUS ja suljetaan aina lopuksi (myos virheessa).
+# Paluu 1 = ikkuna on auki tai sen tilaa ei tiedeta; IKKUNA_AUKI jaa paalle, joten trap yrittaa uudelleen.
 IKKUNA_AUKI=""
 sulje_ikkuna() {
+  local lista re="(^|[^0-9.])${IP//./\\.}([^0-9.]|\$)"
   [ -n "$IKKUNA_AUKI" ] || return 0
-  IKKUNA_AUKI=""
   if [ -n "$KUIVA" ]; then
     echo "KUIVA + nft delete element inet $NFT_TAULU $NFT_ASENNUS { $IP }"
+  elif nft delete element inet "$NFT_TAULU" "$NFT_ASENNUS" "{ $IP }"; then
+    echo "OK asennusikkuna suljettu"
+  elif ! lista=$(nft list set inet "$NFT_TAULU" "$NFT_ASENNUS") || [[ $lista != *"set $NFT_ASENNUS "* ]]; then
+    echo "VIRHE: asennusikkunan poisto ei onnistunut eika joukkoa voi lukea: ikkuna voi olla auki ($IKKUNA avaamisesta)"
+    echo "Sulje kasin: nft delete element inet $NFT_TAULU $NFT_ASENNUS { $IP }"
+    return 1
+  elif [[ $lista =~ $re ]]; then
+    echo "VIRHE: asennusikkunan poisto ei onnistunut: ikkuna on auki osoitteelle $IP ($IKKUNA avaamisesta)"
+    echo "Sulje kasin: nft delete element inet $NFT_TAULU $NFT_ASENNUS { $IP }"
+    return 1
   else
-    nft delete element inet "$NFT_TAULU" "$NFT_ASENNUS" "{ $IP }" 2>/dev/null \
-      && echo "OK asennusikkuna suljettu" \
-      || echo "OK asennusikkuna oli jo vanhentunut"
+    echo "OK asennusikkuna ei ole auki (osoite $IP ei ole joukossa, ikkuna vanhentunut)"
   fi
+  IKKUNA_AUKI=""
 }
 SNAP_OTETTU=""
-trap 'r=$?; sulje_ikkuna; if [ "$r" != 0 ] && [ -n "$SNAP_OTETTU" ]; then echo "HUOM: ajo keskeytyi (rc=$r). Peruutus tarvittaessa: pct rollback '"$CT"' '"$SNAP"'"; fi; lopeta_loki; exit $r' EXIT
+lopetus() {
+  local r=$1
+  if ! sulje_ikkuna && [ "$r" = 0 ]; then r=1; fi
+  if [ "$r" != 0 ] && [ -n "$SNAP_OTETTU" ]; then
+    echo "HUOM: ajo keskeytyi (rc=$r), eristysta ei valttamatta todennettu. Peruutus tarvittaessa: pct rollback $CT $SNAP"
+  fi
+  lopeta_loki
+  exit "$r"
+}
+trap 'lopetus $?' EXIT
+# Signaali muutetaan virhekoodiksi, jotta lopetus ei nae koodia 0.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# -- tarkistusfunktiot loppu
 
 echo "== 1 tarkistukset (vain luku)"
 tarkista_olemassa "$CT"
@@ -92,18 +152,16 @@ aja pct exec "$CT" -- env DEBIAN_FRONTEND=noninteractive \
   apt-get install -y --no-install-recommends $SKANNERIT
 aja pct exec "$CT" -- sh -c 'if dpkg -s sudo >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get purge -y sudo; fi'
 aja pct exec "$CT" -- apt-get clean
-sulje_ikkuna
+sulje_ikkuna || virhe "asennusikkuna ei sulkeutunut"
 
 echo "== 5 todennus"
 if [ -z "$KUIVA" ]; then
   tarkista_config "$CT" "$AJOSILTA"
-  if pct exec "$CT" -- sh -c 'for o in tailscale tailscaled tor wg openvpn; do command -v "$o" >/dev/null && exit 0; done; exit 1'; then
-    virhe "kontissa on verkkotunneliohjelma"
-  fi
+  vaadi_ei_ohjelmaa "$CT" tailscale tailscaled tor wg openvpn
   echo "OK ei tailscale/tor/wg/openvpn"
-  if tcp_kontista "$CT" "$INTERNET_TESTI" 443; then virhe "internet auki ikkunan jalkeen"; fi
+  vaadi_ei_yhteytta "$CT" "$INTERNET_TESTI" 443
   echo "OK ei internetia ikkunan sulkemisen jalkeen ($INTERNET_TESTI:443 estetty)"
-  if pct exec "$CT" -- sh -c 'command -v sudo >/dev/null 2>&1'; then virhe "sudo asennettu"; fi
+  vaadi_ei_ohjelmaa "$CT" sudo
   echo "OK ei sudoa"
   echo "-- asennetut tyokalut --"
   pct exec "$CT" -- sh -c '
@@ -113,9 +171,10 @@ if [ -z "$KUIVA" ]; then
     sqlmap --version 2>/dev/null | head -n1 || true' || true
   # Varmista etta jokainen pyydetty skanneri todella asentui; muuten kaadu (snapshot jaa peruutusta varten).
   for p in $SKANNERIT; do
-    pct exec "$CT" -- dpkg -s "$p" >/dev/null 2>&1 \
-      && echo "OK $p asennettu: $(pct exec "$CT" -- dpkg -s "$p" | sed -n 's/^Version: //p')" \
-      || virhe "$p ei asentunut"
+    TIEDOT=$(pct exec "$CT" -- dpkg -s "$p") || virhe "$p ei asentunut tai tarkistus ei onnistunut"
+    VERSIO=$(sed -n 's/^Version: //p' <<<"$TIEDOT")
+    [ -n "$VERSIO" ] || virhe "$p: versiota ei saatu, asennusta ei todennettu"
+    echo "OK $p asennettu: $VERSIO"
   done
 else
   echo "KUIVA: tarkista_olemassa/lukko/config/nft, snapshot $SNAP, asennus ($SKANNERIT), eristystodennus ($INTERNET_TESTI:443 estetty), versiot nmap/ffuf/nikto/sqlmap"
