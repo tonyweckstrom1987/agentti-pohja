@@ -28,8 +28,10 @@ class SivuSalli(unittest.TestCase):
             f.write(VALE_PCT)
         os.chmod(pct, 0o755)
 
-    def aja(self, *argumentit):
+    def aja(self, *argumentit, lokaali=None):
         ymp = dict(os.environ, KOE=self.koe, PATH=os.path.join(self.koe, "bin") + os.pathsep + os.environ["PATH"])
+        if lokaali is not None:
+            ymp.update(LC_ALL=lokaali, LANG=lokaali)
         return subprocess.run(["sh", SKRIPTI, *argumentit], env=ymp, capture_output=True, text=True, timeout=20)
 
     def oikeudet(self, polku):
@@ -52,6 +54,29 @@ class SivuSalli(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertNotIn("Sallittu", r.stdout)
         self.assertFalse(os.path.exists(self.kansio))
+
+    def test_muut_kuin_tulostuvat_ascii_merkit_hylataan(self):
+        for url in ("https://\u00e4.example/", "https://example.org/\tx", "https://example.org/\nhttps://b.example/",
+                    "https://example.org/\n", "https://example.org/\x7f"):
+            r = self.aja(url, "1")
+            self.assertEqual(r.returncode, 2, repr(url))
+            self.assertIn("ASCII", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.kansio, "sivu-sallitut")))
+
+    def test_kelvollinen_osoite_kelpaa_lokaalista_riippumatta(self):
+        for lokaali in ("C", "C.UTF-8", "en_US.UTF-8", "fi_FI.UTF-8"):
+            r = self.aja("https://example.org/a-b_c~d?e=f&g=%20#h", "1", lokaali=lokaali)
+            self.assertEqual(r.returncode, 0, (lokaali, r.stderr))
+
+    def test_tr_virhe_hylkaa_osoitteen(self):
+        # Jos merkkitarkistuksen tr epaonnistuu, osoitetta ei saa hyvaksya (fail closed).
+        tr = os.path.join(self.koe, "bin", "tr")
+        with open(tr, "w", encoding="ascii") as f:
+            f.write("#!/bin/sh\nexit 1\n")
+        os.chmod(tr, 0o755)
+        r = self.aja("https://example.org/", "1")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.kansio, "sivu-sallitut")))
 
     def test_huonot_syotteet(self):
         for arg in (["http://example.org/"], [], ["https://a b/"], ["https://example.org/", "0"], ["https://example.org/", "x"]):

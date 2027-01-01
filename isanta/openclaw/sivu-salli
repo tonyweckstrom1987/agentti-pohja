@@ -15,9 +15,13 @@ case "$url" in
   *) echo "Kaytto: sivu-salli <https-osoite> [tunnit]   (vain https)" >&2; exit 2 ;;
 esac
 # Vain tulostuvat ASCII-merkit ilman valilyontia: yksi osoite per rivi, ei ohjausmerkkeja.
-case "$url" in
-  *[!!-~]*) echo "VIRHE: osoitteessa saa olla vain tulostuvia ASCII-merkkeja ilman valilyontia" >&2; exit 2 ;;
-esac
+# Tarkistus tavuina (tr, LC_ALL=C): case-lauseen vali [!-~] riippuu kuoren lokaalin lajittelusta, ja
+# macOS:n sh hylkasi sen vuoksi myos kelvollisen osoitteen. wc -c laskee myos rivinvaihdot.
+# Loppuun lisataan yksi valilyonti, joka jaa aina jaljelle: tuloksen pitaa olla tasan 1 tavu. Jos tr
+# tai putki epaonnistuu (0 tavua), osoite hylataan eika hyvaksyta.
+if [ "$(( $(printf '%s ' "$url" | LC_ALL=C tr -d '!-~' | wc -c) ))" -ne 1 ]; then
+  echo "VIRHE: osoitteessa saa olla vain tulostuvia ASCII-merkkeja ilman valilyontia" >&2; exit 2
+fi
 case "$tunnit" in
   ''|*[!0-9]*) echo "VIRHE: tunnit on kokonaisluku" >&2; exit 2 ;;
 esac
