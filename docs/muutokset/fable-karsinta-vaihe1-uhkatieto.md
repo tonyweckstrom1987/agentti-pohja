@@ -1,0 +1,1 @@
+- karsinta (vaihe 1): `uhkatieto/` poistettu (keraaja, haku, ajastuspohjat ja 3 testitiedostoa, 17 tiedostoa, 904 rivia). Mikaan muu koodi, testi, asennusskripti tai systemd-pohja ei viitannut kansioon, eika keraajan asennuksesta ole paatosta eika merkintaa. Palautus: `git revert` tai `git checkout <edellinen commit> -- uhkatieto`.
