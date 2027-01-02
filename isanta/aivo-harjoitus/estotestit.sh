@@ -485,6 +485,8 @@ ajoverkon_vika() {  # ajosilta kohdesilta ulossilta
     "forward iifname $a oifname $u ip saddr $ajo ip saddr @$NFT_ASENNUS ip daddr != \\{ [0-9./, -]+ \\} tcp dport \\{ 80, 443 \\} $ct counter accept"
     "forward iifname $a oifname $u ip saddr $ajo ip saddr @$NFT_ASENNUS ip daddr $ip udp dport 53 counter accept"
     "forward iifname $u oifname $a ip daddr $ajo ip daddr @$NFT_ASENNUS ct direction reply $ct accept"
+    "forward iifname $a oifname $u ip saddr $ajo ip daddr @kohde ip daddr != \\{ [0-9./, -]+ \\} tcp dport \\{ 80, 443 \\} $ct counter accept"
+    "forward iifname $u oifname $a ip saddr @kohde ip daddr $ajo ct direction reply $ct accept"
     "forward iifname $j counter drop"
     "forward oifname $j counter drop"
     'input type filter hook input priority filter; policy accept;'

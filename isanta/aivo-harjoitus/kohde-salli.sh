@@ -36,7 +36,8 @@ nft list table inet "$NFT_TAULU" >/dev/null 2>&1 \
 # Julkinen IPv4? (hylkaa privaatit/varatut, sama kattavuus kuin KIELLETYT4)
 julkinen_ip() {
   local ip=$1 o a b
-  [[ $ip =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+  # Ei etunollia (010.0.0.1 ei kelpaa): jokainen oktetti 0 tai 1-9 alkuinen.
+  [[ $ip =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || return 1
   a=${BASH_REMATCH[1]}; b=${BASH_REMATCH[2]}
   for o in "${BASH_REMATCH[@]:1}"; do [ "$o" -le 255 ] || return 1; done
   case "$a" in
@@ -62,10 +63,13 @@ case "$TILA" in
     ;;
   peru)
     [ -n "$IP" ] || { echo "VIRHE: --peru vaatii IP:n"; exit 2; }
-    if nft delete element inet "$NFT_TAULU" kohde "{ $IP }" 2>/dev/null; then
+    # Erota hyvaksyttava tila (IP:ta ei setissa) oikeasta virheesta (poisto epaonnistui -> kohde voi jaada auki).
+    if ! nft list set inet "$NFT_TAULU" kohde 2>/dev/null | grep -qw "$IP"; then
+      echo "HUOM: $IP ei ollut sallittuna (tai jo vanhentunut)"
+    elif teksti=$(nft delete element inet "$NFT_TAULU" kohde "{ $IP }" 2>&1); then
       echo "PERUTTU: $IP"
     else
-      echo "HUOM: $IP ei ollut sallittuna (tai jo vanhentunut)"
+      echo "VIRHE: $IP:n poisto epaonnistui - kohde voi olla yha auki: $teksti"; exit 1
     fi
     ;;
   peru-kaikki)
