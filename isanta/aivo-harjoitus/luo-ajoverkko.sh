@@ -30,9 +30,11 @@ set -euo pipefail
 . "$(dirname "$0")/yhteiset.sh"
 
 TILA=""
+LATAA=""   # 1 = lataa vain olemassa oleva nft-taulu uudelleen (sillat ja kontit ennallaan). Vaatii --kuiva tai --aja.
 while [ $# -gt 0 ]; do
   case "$1" in
     --kuiva|--aja) TILA=$1; shift ;;
+    --lataa-taulu) LATAA=1; shift ;;
     --asetukset) ASETUKSET=${2:-}; [ -n "$ASETUKSET" ] || parametrivirhe "--asetukset vaatii tiedoston"; shift 2 ;;
     *) echo "tuntematon: $1"; exit 2 ;;
   esac
@@ -181,6 +183,18 @@ if voi_tarkistaa "isannan tila"; then
   grep -qE '^[[:space:]]*source(-directory)?[[:space:]]+/etc/network/interfaces\.d' /etc/network/interfaces \
     || virhe "/etc/network/interfaces ei lue interfaces.d-kansiota"
   echo "OK interfaces lukee interfaces.d:n"
+  if [ -n "$LATAA" ]; then
+    # Lataa-tila: sillat, taulu ja tiedostot PITAA olla olemassa (ladataan uudelleen, ei luoda).
+    for s in $SILLAT; do
+      [ -e "/sys/class/net/$s" ] || virhe "silta $s puuttuu - aja ensin luo-ajoverkko.sh --aja (lataa-tila ei luo siltoja)"
+    done
+    nft list table inet "$NFT_TAULU" >/dev/null 2>&1 || virhe "taulu inet $NFT_TAULU puuttuu - ei mitaan ladattavaa (aja luo-ajoverkko.sh --aja)"
+    grep -q "$MERKKI" <<<"$(nft list table inet "$NFT_TAULU")" || virhe "taulu inet $NFT_TAULU ei ole luo-ajoverkko.sh:n tekema - ei kosketa"
+    [ -e "$NFT_TIEDOSTO" ] || virhe "$NFT_TIEDOSTO puuttuu"
+    [ -e "$IF_TIEDOSTO" ] || virhe "$IF_TIEDOSTO puuttuu"
+    grep -qE " dev $ULOSSILTA( |$)" <<<"$(ip -4 route show default)" || virhe "oletusreitti ei kulje sillan $ULOSSILTA kautta"
+    echo "OK lataa-tila: sillat $SILLAT, taulu inet $NFT_TAULU ja tiedostot olemassa; oletusreitti $ULOSSILTA"
+  else
   # Sillat vapaita: ei linkkia eika mainintaa asetuksissa.
   for s in $SILLAT; do
     [ ! -e "/sys/class/net/$s" ] || virhe "silta/liitanta $s on jo olemassa"
@@ -219,6 +233,7 @@ if voi_tarkistaa "isannan tila"; then
   [ ! -e "$IF_TIEDOSTO" ] || virhe "$IF_TIEDOSTO on jo olemassa"
   [ ! -e "$NFT_TIEDOSTO" ] || virhe "$NFT_TIEDOSTO on jo olemassa"
   echo "OK taulua inet $NFT_TAULU ja tiedostoja ei ole"
+  fi
   # Isannan reititys: globaali ip_forward pysyy 0, ULOSSILTA paluuliikenteelle.
   echo "isanta ip_forward=$(sysctl -n net.ipv4.ip_forward) $ULOSSILTA.forwarding=$(sysctl -n "net.ipv4.conf.$ULOSSILTA.forwarding")"
   [ "$(sysctl -n "net.ipv4.conf.$ULOSSILTA.forwarding")" = 1 ] \
@@ -260,6 +275,13 @@ table inet $NFT_TAULU {
 		comment "$MERKKI: asennusikkuna, alkiot vanhenevat itsestaan"
 	}
 
+	set kohde {
+		type ipv4_addr
+		flags timeout
+		timeout 2h
+		comment "$MERKKI: kohde-salli (valtuutetut pentest-kohteet), alkiot vanhenevat itsestaan"
+	}
+
 	chain forward {
 		type filter hook forward priority filter; policy accept;
 		iifname { $S } ct state invalid counter drop
@@ -271,6 +293,8 @@ table inet $NFT_TAULU {
 		iifname "$AJOSILTA" oifname "$ULOSSILTA" ip saddr $AJO ip saddr @$NFT_ASENNUS ip daddr != { $KIELLETYT4 } tcp dport { 80, 443 } ct state new,established counter accept comment "asennusikkuna 80/443"
 		iifname "$AJOSILTA" oifname "$ULOSSILTA" ip saddr $AJO ip saddr @$NFT_ASENNUS ip daddr $NIMIPALVELIN udp dport 53 counter accept comment "asennusikkuna nimipalvelu"
 		iifname "$ULOSSILTA" oifname "$AJOSILTA" ip daddr $AJO ip daddr @$NFT_ASENNUS ct direction reply ct state established,related accept comment "asennusikkuna paluu"
+		iifname "$AJOSILTA" oifname "$ULOSSILTA" ip saddr $AJO ip daddr @kohde ip daddr != { $KIELLETYT4 } tcp dport { 80, 443 } ct state new,established counter accept comment "kohde-salli 80/443 (vain sallitut kohde-IP:t)"
+		iifname "$ULOSSILTA" oifname "$AJOSILTA" ip saddr @kohde ip daddr $AJO ct direction reply ct state established,related accept comment "kohde-salli paluu"
 		iifname { $S } counter drop comment "$MERKKI: muu silloista pois"
 		oifname { $S } counter drop comment "$MERKKI: muu siltoihin pois"
 	}
@@ -283,6 +307,7 @@ table inet $NFT_TAULU {
 	chain postrouting {
 		type nat hook postrouting priority srcnat; policy accept;
 		ip saddr $AJO ip saddr @$NFT_ASENNUS oifname "$ULOSSILTA" masquerade comment "vain asennusikkuna"
+		ip saddr $AJO ip daddr @kohde ip daddr != { $KIELLETYT4 } oifname "$ULOSSILTA" masquerade comment "kohde-salli"
 	}
 }
 EOF
@@ -314,6 +339,24 @@ else
 fi
 
 if [ -n "$KUIVA" ]; then
+  if [ -n "$LATAA" ]; then
+    echo "== KUIVA (lataa-taulu): taulua ei ladattu. Ajossa (--lataa-taulu --aja):"
+    echo "KUIVA + varmuuskopio $AIVO_KONTIT_DIR/ajoverkko/ennen-<aika>/ (nykyinen taulu, nft-tiedosto, ip, reitit, muut taulut)"
+    echo "KUIVA + install -m 0644 taulu.nft $NFT_TIEDOSTO   (vain nft-tiedosto; interfaces ja sillat ennallaan)"
+    echo "KUIVA + nft -f $NFT_TIEDOSTO   (atominen: table; delete table; table - ei katkoa, kontit ennallaan)"
+    echo "KUIVA + EI ifup (siltoja ei nosteta eika kontteja kosketa)"
+    echo "KUIVA + tarkistukset: sillat yha olemassa + forwarding=1, taulu ladattu, joukot $NFT_ASENNUS ja kohde, muut taulut/reitit/ip_forward ennallaan"
+    if command -v nft >/dev/null 2>&1 && [ "$(id -u)" = 0 ] && nft list table inet "$NFT_TAULU" >/dev/null 2>&1; then
+      if nft list table inet "$NFT_TAULU" | grep -q 'kohde'; then
+        echo "HUOM: elava taulu sisaltaa jo 'kohde'-viittauksia; lataus korvaa taulun yllaolevalla."
+      else
+        echo "Elava taulu EI sisalla kohde-joukkoa; lataus lisaa sen seka kohde-salli forward/masquerade-rivit."
+      fi
+    fi
+    rm -rf "$TMPD"
+    echo "== valmis (kuiva, lataa-taulu) $(date -Is). Loki $LOKI"
+    exit 0
+  fi
   echo "== KUIVA: muutoksia ei tehty. Ajossa seuraavat vaiheet:"
   echo "KUIVA + varmuuskopio $AIVO_KONTIT_DIR/ajoverkko/ennen-<aika>/ (interfaces, ip, reitit, nft, iptables-legacy, sysctl)"
   echo "KUIVA + install -m 0644 taulu.nft $NFT_TIEDOSTO; install -m 0644 interfaces $IF_TIEDOSTO"
@@ -349,15 +392,30 @@ IPF_ENNEN=$(sysctl -n net.ipv4.ip_forward)
 echo "OK varmuuskopio $VARMUUS"
 
 echo "== 5 muutos"
-MUUTOS=1
-install -m 0644 -o root -g root "$TMPD/taulu.nft" "$NFT_TIEDOSTO"; NFT_LUOTU=1
-install -m 0644 -o root -g root "$TMPD/interfaces" "$IF_TIEDOSTO"; IF_LUOTU=1
-rm -rf "$TMPD"
-aja nft -f "$NFT_TIEDOSTO"
-for s in $SILLAT; do
-  NOSTETUT="$NOSTETUT $s"
-  aja ifup "$s"
-done
+if [ -n "$LATAA" ]; then
+  # Lataa-tila: korvaa vain nft-tiedosto ja lataa taulu atomisesti. Sillat, kontit ja interfaces ennallaan.
+  # Ei aseteta MUUTOS/NFT_LUOTU/IF_LUOTU: peru_omat EI saa koskea olemassa oleviin siltoihin/tiedostoihin.
+  cp -a "$NFT_TIEDOSTO" "$VARMUUS/nft-tiedosto-ennen.nft"
+  install -m 0644 -o root -g root "$TMPD/taulu.nft" "$NFT_TIEDOSTO"
+  rm -rf "$TMPD"
+  if ! nft -f "$NFT_TIEDOSTO"; then
+    echo "HUOM: nft -f hylkasi taulun (elava taulu sailyi atomisuuden ansiosta). Palautetaan edellinen nft-tiedosto."
+    cp -a "$VARMUUS/nft-tiedosto-ennen.nft" "$NFT_TIEDOSTO"
+    nft -f "$NFT_TIEDOSTO" || echo "HUOM: palautetun taulun lataus epaonnistui - tarkista kasin (varmuuskopio $VARMUUS)"
+    virhe "taulun lataus epaonnistui; edellinen nft-tiedosto palautettu"
+  fi
+  echo "OK taulu ladattu uudelleen tiedostosta $NFT_TIEDOSTO (sillat ja kontit ennallaan)"
+else
+  MUUTOS=1
+  install -m 0644 -o root -g root "$TMPD/taulu.nft" "$NFT_TIEDOSTO"; NFT_LUOTU=1
+  install -m 0644 -o root -g root "$TMPD/interfaces" "$IF_TIEDOSTO"; IF_LUOTU=1
+  rm -rf "$TMPD"
+  aja nft -f "$NFT_TIEDOSTO"
+  for s in $SILLAT; do
+    NOSTETUT="$NOSTETUT $s"
+    aja ifup "$s"
+  done
+fi
 
 echo "== 6 tarkistukset muutoksen jalkeen"
 tarkista_uusi_silta() {
@@ -370,11 +428,21 @@ tarkista_uusi_silta() {
   [ "$(sysctl -n "net.ipv6.conf.$s.disable_ipv6")" = 1 ] || virhe "$s: IPv6 ei ole pois paalta"
   echo "OK $s: $osoite, ei portteja, forwarding=1, IPv6 pois"
 }
-tarkista_uusi_silta "$OHJAUSSILTA" "$OHJAUS_GW/${OHJAUS_VERKKO#*/}"
-tarkista_uusi_silta "$AJOSILTA" "$AJO_GW/${AJO_VERKKO#*/}"
-tarkista_uusi_silta "$KOHDESILTA" "$KOHDE_GW/${KOHDE_VERKKO#*/}"
+if [ -n "$LATAA" ]; then
+  # Lataa-tila: sillat ovat ennallaan ja niissa on konttiportteja (ei tarkisteta portittomuutta).
+  for s in $SILLAT; do
+    [ -e "/sys/class/net/$s" ] || virhe "silta $s katosi latauksen aikana"
+    [ "$(sysctl -n "net.ipv4.conf.$s.forwarding")" = 1 ] || virhe "$s.forwarding ei ole 1 latauksen jalkeen"
+  done
+  echo "OK sillat $SILLAT yha olemassa, forwarding=1 (kontit ja portit ennallaan)"
+else
+  tarkista_uusi_silta "$OHJAUSSILTA" "$OHJAUS_GW/${OHJAUS_VERKKO#*/}"
+  tarkista_uusi_silta "$AJOSILTA" "$AJO_GW/${AJO_VERKKO#*/}"
+  tarkista_uusi_silta "$KOHDESILTA" "$KOHDE_GW/${KOHDE_VERKKO#*/}"
+fi
 grep -q "$MERKKI" <<<"$(nft list table inet "$NFT_TAULU")" || virhe "taulu inet $NFT_TAULU puuttuu tai ilman merkkia"
 nft list set inet "$NFT_TAULU" "$NFT_ASENNUS" >/dev/null || virhe "joukko $NFT_ASENNUS puuttuu"
+nft list set inet "$NFT_TAULU" kohde >/dev/null || virhe "joukko kohde puuttuu"
 echo "OK taulu inet $NFT_TAULU ja joukko $NFT_ASENNUS"
 [ "$(sysctl -n net.ipv4.ip_forward)" = "$IPF_ENNEN" ] || virhe "isannan ip_forward muuttui"
 muut_taulut | diff -u "$VARMUUS/muut-taulut.txt" - || virhe "muut nft-taulut muuttuivat"
@@ -386,4 +454,8 @@ echo "OK CT$CT_122 ip_forward=0"
 MUUTOS=""   # valmis: ei automaattista peruutusta enaa
 
 echo "== valmis $(date -Is). Sillat $SILLAT, taulu inet $NFT_TAULU. Varmuuskopio $VARMUUS. Loki $LOKI"
-echo "Seuraavaksi: liita-122.sh (kontin $CT_122 liitanta ohjaussiltaan), luo-ajokontti.sh, luo-kohdekontti.sh, estotestit."
+if [ -n "$LATAA" ]; then
+  echo "Taulu ladattu uudelleen. Seuraavaksi: aja estotestit.sh uudelleen (eristys ehja), kohde-salli.sh --tila."
+else
+  echo "Seuraavaksi: liita-122.sh (kontin $CT_122 liitanta ohjaussiltaan), luo-ajokontti.sh, luo-kohdekontti.sh, estotestit."
+fi

@@ -77,6 +77,8 @@ SKRIPTIT = {
                                  "KIELLETTY_122", "REITITIN", "TAILNET", "HAKUKONTTI", "ISANTA"]),
 }
 KIRJASTO = "yhteiset.sh"  # ladataan muista skripteista, ei ajeta itsenaisesti
+# Ajonaikaiset tyokalut (ei --kuiva/loki-sopimusta kuten SKRIPTIT): kuiva-testit ohittavat nama.
+TYOKALUT = ("kohde-salli.sh",)
 
 # Pakollinen komentoriviparametri: puuttuessaan ajon pitaa kaatua.
 # Arvo: lista (argumentit, odotettu virheteksti).
@@ -132,13 +134,13 @@ class AivoHarjoitusSkriptit(unittest.TestCase):
 
     def test_kaikki_skriptit_ja_suoritusoikeus(self):
         loydetyt = sorted(p.name for p in KANSIO.glob("*.sh"))
-        self.assertEqual(loydetyt, sorted([*SKRIPTIT, KIRJASTO]))
+        self.assertEqual(loydetyt, sorted([*SKRIPTIT, *TYOKALUT, KIRJASTO]))
         for nimi in loydetyt:
             with self.subTest(nimi=nimi):
                 self.assertTrue(os.access(KANSIO / nimi, os.X_OK), "suoritusoikeus puuttuu")
 
     def test_bash_n(self):
-        for nimi in [*SKRIPTIT, KIRJASTO]:
+        for nimi in [*SKRIPTIT, *TYOKALUT, KIRJASTO]:
             with self.subTest(nimi=nimi):
                 r = subprocess.run([self.bash, "-n", str(KANSIO / nimi)], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, r.stderr)
